@@ -88,6 +88,27 @@ final class RouterOsApiClient
         }
     }
 
+    public function hasHotspotProfile(string $apiUsername, string $apiPassword, string $profileName): bool
+    {
+        if ($profileName === '') return false;
+        $this->openSocket();
+        try {
+            $this->authenticateFromCredentials($apiUsername, $apiPassword);
+            $result = $this->talk(['/ip/hotspot/user/profile/print', '?name=' . $profileName]);
+            if ($this->findSentence($result, '!done') === null) {
+                throw new RuntimeException($this->trapMessage($result) ?? 'Gagal membaca profil Hotspot router.');
+            }
+            foreach ($result as $sentence) {
+                if (($sentence['!type'] ?? null) === '!re' && ($sentence['name'] ?? null) === $profileName) {
+                    return true;
+                }
+            }
+            return false;
+        } finally {
+            $this->close();
+        }
+    }
+
     private function authenticateFromCredentials(string $apiUsername, string $apiPassword): void
     {
         $login = $this->talk(['/login', '=name=' . $apiUsername, '=password=' . $apiPassword]);
