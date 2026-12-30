@@ -505,7 +505,7 @@ try {
             $escape($runningCount) . ' aktif dari ' . $escape(count($interfaces)) . ' interface terdeteksi.</p></div></div>' .
             '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Tipe</th><th>Status</th><th>MAC Address</th></tr></thead><tbody>';
         foreach ($interfaces as $interface) {
-            $status = $interface['disabled'] === 'true' ? 'Disabled' : ($interface['running'] === 'true' ? 'Running' : 'Down');
+            $status = $interface['disabled'] === 'true' ? 'disabled' : ($interface['running'] === 'true' ? 'online' : 'offline');
             $body .= '<tr><td><strong>' . $escape($interface['name']) . '</strong></td><td>' . $escape($interface['type']) .
                 '</td><td>' . $statusBadge($status) . '</td><td>' . $escape($interface['mac_address'] !== '' ? $interface['mac_address'] : '—') . '</td></tr>';
         }
