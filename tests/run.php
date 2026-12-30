@@ -55,6 +55,27 @@ try {
 }
 $assert($missingKeyRejected, 'short APP_KEY must be rejected');
 
+$sqlInventory = [
+    ['id' => 1, 'username' => 'GOOD1', 'router_profile_name' => 'PAKET-A', 'router_comment' => 'dimensi-mitra|pkg=A|voucher=GOOD1', 'status' => 'active'],
+    ['id' => 2, 'username' => 'MISSING1', 'router_profile_name' => 'PAKET-B', 'router_comment' => 'dimensi-mitra|pkg=B|voucher=MISSING1', 'status' => 'active'],
+    ['id' => 3, 'username' => 'DISABLED1', 'router_profile_name' => 'PAKET-C', 'router_comment' => 'dimensi-mitra|pkg=C|voucher=DISABLED1', 'status' => 'disabled'],
+];
+$routerInventory = [
+    ['username' => 'GOOD1', 'profile' => 'PAKET-A', 'comment' => 'dimensi-mitra|pkg=A|voucher=GOOD1', 'disabled' => 'false'],
+    ['username' => 'UNKNOWN1', 'profile' => 'default', 'comment' => 'dimensi-mitra|external=1', 'disabled' => 'false'],
+    ['username' => 'DUP1', 'profile' => 'PAKET-A', 'comment' => 'dimensi-mitra|pkg=A', 'disabled' => 'false'],
+    ['username' => 'DUP1', 'profile' => 'PAKET-A', 'comment' => 'dimensi-mitra|pkg=A', 'disabled' => 'false'],
+];
+$inventoryAnomalies = RouterInventoryReconciliationService::compare($sqlInventory, $routerInventory);
+$anomalyTypes = array_column($inventoryAnomalies, 'type');
+$assert(in_array('sql_missing_on_router', $anomalyTypes, true), 'inventory detects SQL vouchers missing on router');
+$assert(in_array('router_unknown_user', $anomalyTypes, true), 'inventory detects router-only DIMENSI MITRA users');
+$assert(in_array('duplicate_router_username', $anomalyTypes, true), 'inventory detects duplicate router usernames');
+$assert(!in_array('sql_missing_on_router', array_column(
+    RouterInventoryReconciliationService::compare([$sqlInventory[2]], []), 'type'
+), true), 'disabled SQL vouchers are not reported as missing active router users');
+$assert(RouterInventoryReconciliationService::compare([$sqlInventory[0]], [$routerInventory[0]]) === [], 'matching SQL and RouterOS inventory produces no anomaly');
+
 $billing = (new ReflectionClass(BillingService::class))->newInstanceWithoutConstructor();
 $period = $billing->period('2026-12-05', 'ten_day');
 $assert($period['start'] === '2026-12-01' && $period['end'] === '2026-12-10', 'first ten-day billing period');
