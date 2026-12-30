@@ -63,3 +63,10 @@ Superadmin with `sync.anomalies.manage` can open `/anomalies` to filter open/res
 Manual resolution only closes the current observation record. It does not issue any RouterOS command and does not claim the router was changed. If a later successful reconciliation still detects the discrepancy, a new open observation is recorded. Anomalies that disappear from a successful inventory snapshot are also automatically marked resolved by the reconciliation worker.
 
 Apply the migration before opening the page; the migration grants this permission to the Superadmin role only. Mitra accounts do not receive access.
+
+
+## RouterOS v6/v7 protocol baseline
+
+See [RouterOS compatibility](routeros-compatibility.md) for the supported login paths, API framing behavior, usage-counter parsing, and the required live test matrix. Automated tests now cover v6/v7 version strings, legacy challenge-response, API length boundaries, RouterOS reply parsing, uptime formats, and first-use counter decisions. The API client also drains `!trap` responses through `!done` before issuing another command.
+
+These are protocol/helper regression tests, not proof of live compatibility with every RouterOS release or device. Controlled live tests through VPN remain required before production sync is enabled.
