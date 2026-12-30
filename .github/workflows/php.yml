@@ -56,9 +56,9 @@ jobs:
           - app/Vouchers/VoucherSecretCipher.php
           - app/Sales/FirstLoginSaleService.php
           - app/Sales/FirstLoginSaleSyncService.php
+          - app/Sync/SyncCenterService.php
+          - bin/sync-center.php
           - bin/sync-first-login-sales.php
-          - app/Sales/FirstLoginSaleService.php
-          - app/Sales/FirstLoginSaleSyncService.php
           - bootstrap/app.php
           - bin/provision-superadmin.php
           - config/app.php
