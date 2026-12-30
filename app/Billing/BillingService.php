@@ -142,7 +142,7 @@ final class BillingService
             $totalCents = 0;
             foreach ($items as $item) {
                 [$whole, $fraction] = array_pad(explode('.', (string) $item['hpp_price'], 2), 2, '0');
-                $totalCents += ((int) $whole * 100) + (int) str_pad(substr($fraction, 0, 2), 2, '0');
+                $totalCents += ((int) $whole * 100) + (((int) ($fraction[0] ?? '0') * 10) + (int) ($fraction[1] ?? '0'));
                 if ($totalCents > 99999999999999) {
                     throw new RuntimeException('Total invoice melampaui kapasitas nominal database.');
                 }
@@ -398,12 +398,12 @@ final class BillingService
         [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '0');
         $whole = ltrim($whole, '0');
         $whole = $whole === '' ? '0' : $whole;
-        return ((int) $whole * 100) + (int) str_pad(substr($fraction, 0, 2), 2, '0');
+        return ((int) $whole * 100) + (((int) ($fraction[0] ?? '0') * 10) + (int) ($fraction[1] ?? '0'));
     }
 
     private function fromCents(int $cents): string
     {
-        return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0');
+        return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
     }
 
     private function money(string $amount): string
@@ -413,7 +413,7 @@ final class BillingService
             throw new RuntimeException('Format nominal harus angka dengan maksimal dua desimal.');
         }
         $cents = $this->toCents($amount);
-        return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0');
+        return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
     }
 
     private function isSuperadmin(int $userId): bool
