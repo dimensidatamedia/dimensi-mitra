@@ -149,7 +149,7 @@ try {
             header('Location: /dashboard', true, 302);
             exit;
         }
-        $page('Masuk', '<section class="panel" class="panel auth-panel"><h1>Masuk ke DIMENSI MITRA</h1><p>Kelola voucher dan operasional Mitra Anda.</p>' . $flashHtml .
+        $page('Masuk', '<section class="panel auth-panel"><h1>Masuk ke DIMENSI MITRA</h1><p>Kelola voucher dan operasional Mitra Anda.</p>' . $flashHtml .
             '<form method="post" action="/login">' . $csrf() .
             '<label for="email">Email</label><input id="email" name="email" type="email" maxlength="190" autocomplete="username" required>' .
             '<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>' .
