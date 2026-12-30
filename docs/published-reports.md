@@ -17,4 +17,4 @@ The first report type is a sales summary for one Mitra and a selected date range
 - All publish/withdraw web actions require CSRF validation and write an audit event.
 
 ## Migration
-Apply `database/migrations/202612300011_create_published_reports.sql` after migrations 000–010. The migration seeds the report permissions and assigns read access to the Mitra role.
+Apply `database/migrations/202612300011_create_published_reports.sql` after migrations 000–010 (before the print-controls migration 012). The migration seeds the report permissions and assigns read access to the Mitra role.
