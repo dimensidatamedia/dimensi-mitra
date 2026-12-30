@@ -12,6 +12,19 @@ on:
 jobs:
   manifest-and-tests:
     runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: test-root-password
+          MARIADB_DATABASE: dimensi_mitra_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -28,6 +41,15 @@ jobs:
 
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist
+
+      - name: Apply all migrations on MariaDB 10.11
+        env:
+          MYSQL_PWD: test-root-password
+        run: |
+          for migration in database/migrations/*.sql; do
+            echo "Applying $migration"
+            mysql --host=127.0.0.1 --user=root dimensi_mitra_test < "$migration"
+          done
 
       - name: Run security checks
         run: composer test
