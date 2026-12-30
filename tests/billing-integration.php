@@ -5,6 +5,7 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Billing\BillingService;
+use App\Reports\PublishedReportService;
 $dsn = getenv('TEST_DB_DSN');
 if (!$dsn) {
     fwrite(STDOUT, "Skipped billing integration checks (TEST_DB_DSN is not set).\n");
@@ -97,6 +98,25 @@ $otherUserId = (int) $db->lastInsertId();
 $db->prepare("INSERT INTO agents (user_id, code, display_name, status) VALUES (:user, :code, 'Other Mitra', 'active')")
     ->execute(['user' => $otherUserId, 'code' => 'OT-' . strtoupper(bin2hex(random_bytes(3)))]);
 $otherAgentId = (int) $db->lastInsertId();
+
+$reports = new PublishedReportService($db);
+$reportId = $reports->publishSalesSummary($agentId, '2026-12-01', '2026-12-10', 'Laporan uji penjualan', $adminId);
+$mitraReports = $reports->listForUser($mitraUserId, 10);
+$assert(count($mitraReports) === 1 && (int) $mitraReports[0]['id'] === $reportId, 'Mitra can view its published report');
+$reportSummary = $mitraReports[0]['snapshot']['summary'] ?? [];
+$assert(($reportSummary['sales_count'] ?? null) === 1, 'published report snapshots the sale count');
+$assert(($reportSummary['hpp_total'] ?? null) === '100.00' && ($reportSummary['sell_total'] ?? null) === '150.00', 'published report snapshots exact HPP and sell totals');
+$assert(count($reports->listForUser($otherUserId, 10)) === 0, 'Mitra cannot see another Mitra published report');
+$reports->publishSalesSummary($agentId, '2026-12-01', '2026-12-10', 'Laporan revisi', $adminId);
+$revised = $reports->listForUser($mitraUserId, 10)[0];
+$assert((int) $revised['revision_no'] === 2 && $revised['title'] === 'Laporan revisi', 'republishing creates a new immutable revision');
+$revisionCount = (int) $db->query('SELECT COUNT(*) FROM published_report_revisions WHERE report_id = ' . $reportId)->fetchColumn();
+$assert($revisionCount === 2, 'previous report revisions remain archived');
+$reports->withdraw($reportId, $adminId);
+$assert(count($reports->listForUser($mitraUserId, 10)) === 0, 'withdrawn reports are hidden from Mitra');
+$adminReports = $reports->listForUser($adminId, 10);
+$assert(count($adminReports) === 1 && $adminReports[0]['status'] === 'withdrawn', 'Superadmin retains visibility of withdrawn report history');
+
 $assert(count($billing->listInvoicesForUser($otherUserId, 10)) === 0, 'Mitra cannot see another Mitra invoice');
 $otherPayment = $billing->recordPayment($otherAgentId, '25.00', 'TEST-CROSS-TENANT', 'integration test', $adminId);
 $crossTenantRejected = false;
