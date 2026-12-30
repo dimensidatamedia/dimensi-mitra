@@ -52,7 +52,7 @@ $assert(RouterOsCompatibility::hasUsage('0s', 1, 0), 'traffic counter triggers u
 $assert(RouterOsCompatibility::hasUsage('1s', 0, 0), 'positive uptime triggers usage');
 $assert(!RouterOsCompatibility::hasUsage('invalid', -1, 'not-a-counter'), 'invalid usage data does not create a false positive');
 
-$routerManagement = new ReflectionClass(\\App\\Routers\\RouterManagementService::class);
+$routerManagement = new ReflectionClass(\App\Routers\RouterManagementService::class);
 $addressValidator = $routerManagement->getMethod('isValidRouterAddress');
 $addressValidator->setAccessible(true);
 $routerManagementInstance = $routerManagement->newInstanceWithoutConstructor();
