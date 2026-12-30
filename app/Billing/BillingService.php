@@ -142,6 +142,9 @@ final class BillingService
             foreach ($items as $item) {
                 [$whole, $fraction] = array_pad(explode('.', (string) $item['hpp_price'], 2), 2, '0');
                 $totalCents += ((int) $whole * 100) + (int) str_pad(substr($fraction, 0, 2), 2, '0');
+                if ($totalCents > 99999999999999) {
+                    throw new RuntimeException('Total invoice melampaui kapasitas nominal database.');
+                }
             }
             $total = intdiv($totalCents, 100) . '.' . str_pad((string) ($totalCents % 100), 2, '0');
 
@@ -370,15 +373,25 @@ final class BillingService
 
     private function compareMoney(string $left, string $right): int
     {
-        $toCents = static fn (string $value): int => (int) round((float) $value * 100);
-        return $toCents($left) <=> $toCents($right);
+        return $this->toCents($left) <=> $this->toCents($right);
+    }
+
+    private function toCents(string $value): int
+    {
+        [$whole, $fraction] = array_pad(explode('.', $value, 2), 2, '0');
+        $whole = ltrim($whole, '0');
+        $whole = $whole === '' ? '0' : $whole;
+        return ((int) $whole * 100) + (int) str_pad(substr($fraction, 0, 2), 2, '0');
     }
 
     private function money(string $amount): string
     {
         $amount = trim($amount);
-        if (!preg_match('/^\d{1,12}(?:\.\d{1,2})?$/', $amount)) throw new RuntimeException('Format nominal harus angka dengan maksimal dua desimal.');
-        return number_format((float) $amount, 2, '.', '');
+        if (!preg_match('/^\d{1,12}(?:\.\d{1,2})?$/', $amount)) {
+            throw new RuntimeException('Format nominal harus angka dengan maksimal dua desimal.');
+        }
+        $cents = $this->toCents($amount);
+        return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0');
     }
 
     private function isSuperadmin(int $userId): bool
