@@ -154,6 +154,9 @@ try {
         if ($gate->allows((int) $user['id'], 'sync.run')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Sync Center</h2><p>Pantau sinkronisasi router dan pencatatan penjualan.</p></div><a class="button" href="/sync">Buka Sync Center</a></div></section>';
         }
+        if ($gate->allows((int) $user['id'], 'sync.anomalies.manage')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Anomaly Center</h2><p>Tinjau perbedaan inventaris voucher SQL dan MikroTik.</p></div><a class="button" href="/anomalies">Buka Anomaly Center</a></div></section>';
+        }
         if ($gate->allows((int) $user['id'], 'invoices.view')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Invoice & Pembayaran</h2><p>Tagihan HPP Mitra dan pencatatan pembayaran.</p></div><a class="button" href="/invoices">Buka billing</a></div></section>';
         }
@@ -1102,6 +1105,72 @@ try {
         $audit->record((int) $actor['id'], 'report.withdrawn', 'published_report', (string) $reportId);
         $_SESSION['_flash'] = 'Publikasi laporan berhasil ditarik.';
         header('Location: /reports', true, 303);
+        exit;
+    }
+
+    if ($method === 'POST' && $path === '/anomalies/resolve') {
+        $actor = AuthGuard::requirePermission($gate, 'sync.anomalies.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+        $anomalyId = (int) ($_POST['anomaly_id'] ?? 0);
+        $note = trim((string) ($_POST['resolution_note'] ?? ''));
+        try {
+            (new SyncAnomalyService($db))->resolve($anomalyId, (int) $actor['id'], $note);
+            $audit->record((int) $actor['id'], 'sync.anomaly_resolved', 'sync_anomaly', (string) $anomalyId, ['resolution_note' => $note]);
+            $_SESSION['_flash'] = 'Anomali #' . $anomalyId . ' ditandai selesai. Tidak ada perubahan pada MikroTik.';
+        } catch (RuntimeException $exception) {
+            $_SESSION['_flash'] = $exception->getMessage();
+        }
+        header('Location: /anomalies', true, 303);
+        exit;
+    }
+
+    if ($method === 'GET' && $path === '/anomalies') {
+        AuthGuard::requirePermission($gate, 'sync.anomalies.manage');
+        $service = new SyncAnomalyService($db);
+        $status = (string) ($_GET['status'] ?? 'open');
+        $type = (string) ($_GET['type'] ?? '');
+        $routerId = (int) ($_GET['router_id'] ?? 0);
+        $pageNumber = max(1, (int) ($_GET['page'] ?? 1));
+        $result = $service->list(['status' => $status, 'type' => $type, 'router_id' => $routerId], $pageNumber, 30);
+        $counts = $service->counts();
+        $typeLabels = [
+            'sql_missing_on_router' => 'Voucher SQL tidak ada di router',
+            'router_unknown_user' => 'User router tidak dikenal SQL',
+            'profile_mismatch' => 'Profil berbeda',
+            'comment_mismatch' => 'Komentar berbeda',
+            'disabled_mismatch' => 'Status aktif/nonaktif berbeda',
+            'duplicate_router_username' => 'Username ganda di router',
+        ];
+        $body = '<div class="top"><div><h1>Anomaly Center</h1><p>Perbedaan inventaris yang ditemukan saat rekonsiliasi. Penyelesaian di sini hanya mengubah status catatan, bukan RouterOS.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body .= '<section class="grid"><div class="panel"><div class="muted">Anomali terbuka</div><div class="metric">' . $escape($counts['total_open']) . '</div></div><div class="panel"><div class="muted">Critical</div><div class="metric">' . $escape($counts['critical_open']) . '</div></div><div class="panel"><div class="muted">Warning</div><div class="metric">' . $escape($counts['warning_open']) . '</div></div></section>';
+        $body .= '<section class="panel"><form method="get" action="/anomalies"><div class="grid"><div><label>Status</label><select name="status"><option value="open"' . ($status === 'open' ? ' selected' : '') . '>Terbuka</option><option value="resolved"' . ($status === 'resolved' ? ' selected' : '') . '>Selesai</option><option value="all"' . ($status === 'all' ? ' selected' : '') . '>Semua</option></select></div><div><label>Jenis anomali</label><select name="type"><option value="">Semua jenis</option>';
+        foreach ($typeLabels as $key => $label) $body .= '<option value="' . $escape($key) . '"' . ($type === $key ? ' selected' : '') . '>' . $escape($label) . '</option>';
+        $body .= '</select></div><div><label>Router</label><select name="router_id"><option value="0">Semua router</option>';
+        foreach ($service->routers() as $router) $body .= '<option value="' . $escape($router['id']) . '"' . ($routerId === (int) $router['id'] ? ' selected' : '') . '>' . $escape($router['code'] . ' — ' . $router['name']) . '</option>';
+        $body .= '</select></div></div><p><button type="submit">Terapkan filter</button></p></form>';
+        $body .= '<p class="muted">Ditemukan ' . $escape($result['total']) . ' catatan · halaman ' . $escape($result['page']) . '</p>';
+        foreach ($result['rows'] as $row) {
+            $details = json_encode($row['details'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
+            $body .= '<article style="border:1px solid #e5eaf2;border-radius:12px;padding:16px;margin:14px 0"><div class="top"><div><strong>#' . $escape($row['id']) . ' · ' . $escape($row['username']) . '</strong><div class="muted">' . $escape($row['router_code'] . ' — ' . $row['router_name']) . ' · Voucher SQL #' . $escape($row['voucher_id'] ?? '—') . '</div></div><strong>' . $escape(strtoupper($row['severity'])) . ' · ' . $escape(strtoupper($row['status'])) . '</strong></div>';
+            $body .= '<p>' . $escape($typeLabels[$row['anomaly_type']] ?? $row['anomaly_type']) . '</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;padding:12px;border-radius:8px">' . $escape($details ?: '{}') . '</pre>';
+            $body .= '<div class="muted">Pertama: ' . $escape($row['first_seen_at']) . ' · Terakhir: ' . $escape($row['last_seen_at']) . ' · Kemunculan: ' . $escape($row['occurrences']) . '</div>';
+            if ($row['status'] === 'open') {
+                $body .= '<form method="post" action="/anomalies/resolve">' . $csrf() . '<input type="hidden" name="anomaly_id" value="' . $escape($row['id']) . '"><label>Catatan pemeriksaan / penyelesaian (8–500 karakter)</label><input name="resolution_note" minlength="8" maxlength="500" required placeholder="Contoh: Sudah diverifikasi dan diperbaiki manual di router."><p><button class="secondary" type="submit">Tandai selesai</button></p></form>';
+            } else {
+                $body .= '<div class="muted">Diselesaikan: ' . $escape($row['resolved_at'] ?? '—') . ' oleh ' . $escape($row['resolver_name'] ?? 'Sistem') . '<br>Catatan: ' . $escape($row['resolution_note'] ?? '—') . '</div>';
+            }
+            $body .= '</article>';
+        }
+        if ($result['rows'] === []) $body .= '<p class="muted">Tidak ada anomali sesuai filter.</p>';
+        $queryString = http_build_query(['status' => $status, 'type' => $type, 'router_id' => $routerId]);
+        $body .= '<div class="actions">';
+        if ($pageNumber > 1) $body .= '<a class="button secondary" href="/anomalies?' . $escape($queryString) . '&page=' . ($pageNumber - 1) . '">Sebelumnya</a>';
+        if ($pageNumber * $result['per_page'] < $result['total']) $body .= '<a class="button secondary" href="/anomalies?' . $escape($queryString) . '&page=' . ($pageNumber + 1) . '">Berikutnya</a>';
+        $body .= '</div></section>';
+        $page('Anomaly Center', $body);
         exit;
     }
 
