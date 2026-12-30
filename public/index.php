@@ -20,6 +20,7 @@ use App\Routers\RouterConnectionService;
 use App\Sync\SyncCenterService;
 use App\Billing\BillingService;
 use App\Reports\PublishedReportService;
+use App\Printing\PrintManagementService;
 
 try {
     $app = require dirname(__DIR__) . '/bootstrap/app.php';
@@ -160,6 +161,9 @@ try {
         }
         if ($gate->allows((int) $user['id'], 'reports.view') || $gate->allows((int) $user['id'], 'reports.publish')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Laporan</h2><p>Publikasi snapshot laporan penjualan yang dapat dibaca Mitra.</p></div><a class="button" href="/reports">Buka laporan</a></div></section>';
+        }
+        if ($gate->allows((int) $user['id'], 'printing.manage')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Kontrol Cetak</h2><p>Atur izin cetak global dan template laporan.</p></div><a class="button" href="/print-settings">Pengaturan cetak</a></div></section>';
         }
         $page('Dashboard', $body);
         exit;
@@ -415,7 +419,7 @@ try {
             '<div><label>HPP (Rp)</label><input type="number" name="hpp_price" min="0" step="0.01" required></div>' .
             '<div><label>Harga jual (Rp)</label><input type="number" name="sell_price" min="0" step="0.01" required></div></div>' .
             '<p class="muted">Harga jual wajib sama dengan atau lebih tinggi dari HPP. Nama profil MikroTik dipetakan per router pada bagian bawah halaman.</p><button type="submit">Simpan paket</button></form></section>';
-        $body .= '<section class="panel"><h2>Daftar paket</h2><div style="overflow-x:auto"><table><thead><tr><th>Kode / Nama</th><th>Masa aktif</th><th>Kuota</th><th>HPP</th><th>Harga jual</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+        $body .= '<section class="panel"><h2>Daftar paket</h2><div style="overflow-x:auto"><table><thead><tr><th>Kode / Nama</th><th>Masa aktif</th><th>Kuota</th><th>HPP</th><th>Harga jual</th><th>Status</th><th>Aksi</th><th>Cetak</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             $body .= '<tr><td><strong>' . $escape($row['code']) . '</strong><br>' . $escape($row['name']) . '</td>' .
                 '<td>' . $escape($row['validity_seconds']) . ' dtk</td><td>' . $escape($row['data_limit_bytes']) . ' byte</td>' .
@@ -815,6 +819,121 @@ try {
     }
 
 
+
+    if ($method === 'GET' && $path === '/print-settings') {
+        $actor = AuthGuard::requirePermission($gate, 'printing.manage');
+        $printManager = new PrintManagementService($db);
+        $settings = $printManager->settings();
+        $template = $printManager->template();
+        $checked = static fn (string $value): string => $value === '1' ? ' checked' : '';
+        $body = '<div class="top"><div><h1>Kontrol Cetak</h1><p>Pengaturan cetak berlaku secara global untuk seluruh laporan.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body .= '<section class="panel"><h2>Akses cetak global</h2><form method="post" action="/print-settings">' . $csrf() .
+            '<label><input style="width:auto" type="checkbox" name="printing_enabled" value="1"' . $checked($settings['printing_enabled']) . '> Aktifkan fitur cetak secara global</label>' .
+            '<label><input style="width:auto" type="checkbox" name="printing_superadmin_enabled" value="1"' . $checked($settings['printing_superadmin_enabled']) . '> Izinkan Superadmin mencetak</label>' .
+            '<label><input style="width:auto" type="checkbox" name="printing_mitra_enabled" value="1"' . $checked($settings['printing_mitra_enabled']) . '> Izinkan Mitra mencetak laporan miliknya</label>' .
+            '<p class="muted">Jika kontrol global dimatikan, seluruh tombol dan endpoint cetak dinonaktifkan.</p><button type="submit">Simpan kontrol</button></form></section>';
+        $body .= '<section class="panel"><h2>Template laporan penjualan</h2><form method="post" action="/print-settings/template">' . $csrf() .
+            '<label>Nama template</label><input name="display_name" maxlength="150" required value="' . $escape($template['display_name']) . '">' .
+            '<div class="grid"><div><label>Ukuran kertas</label><select name="page_size"><option value="A4"' . ($template['page_size'] === 'A4' ? ' selected' : '') . '>A4</option><option value="LETTER"' . ($template['page_size'] === 'LETTER' ? ' selected' : '') . '>Letter</option></select></div>' .
+            '<div><label>Orientasi</label><select name="orientation"><option value="portrait"' . ($template['orientation'] === 'portrait' ? ' selected' : '') . '>Portrait</option><option value="landscape"' . ($template['orientation'] === 'landscape' ? ' selected' : '') . '>Landscape</option></select></div></div>' .
+            '<label>Teks header</label><input name="header_text" maxlength="180" required value="' . $escape($template['header_text']) . '">' .
+            '<label>Teks footer</label><input name="footer_text" maxlength="255" value="' . $escape($template['footer_text']) . '">' .
+            '<label><input style="width:auto" type="checkbox" name="show_summary" value="1"' . ((int) $template['show_summary'] === 1 ? ' checked' : '') . '> Tampilkan ringkasan keuangan</label>' .
+            '<label><input style="width:auto" type="checkbox" name="show_details" value="1"' . ((int) $template['show_details'] === 1 ? ' checked' : '') . '> Tampilkan rincian transaksi</label>' .
+            '<p class="muted">Template hanya menyimpan pengaturan layout dan teks. HTML/PHP bebas tidak diizinkan.</p><button type="submit">Simpan template</button></form></section>';
+        $page('Kontrol Cetak', $body);
+        exit;
+    }
+
+    if ($method === 'POST' && $path === '/print-settings') {
+        $actor = AuthGuard::requirePermission($gate, 'printing.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+        $printManager = new PrintManagementService($db);
+        $printManager->saveSettings(
+            isset($_POST['printing_enabled']),
+            isset($_POST['printing_superadmin_enabled']),
+            isset($_POST['printing_mitra_enabled']),
+            (int) $actor['id']
+        );
+        $audit->record((int) $actor['id'], 'printing.settings_updated', 'app_settings', 'global');
+        $_SESSION['_flash'] = 'Kontrol cetak global berhasil disimpan.';
+        header('Location: /print-settings', true, 303);
+        exit;
+    }
+
+    if ($method === 'POST' && $path === '/print-settings/template') {
+        $actor = AuthGuard::requirePermission($gate, 'printing.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+        (new PrintManagementService($db))->saveTemplate(
+            (string) ($_POST['display_name'] ?? ''),
+            (string) ($_POST['page_size'] ?? ''),
+            (string) ($_POST['orientation'] ?? ''),
+            (string) ($_POST['header_text'] ?? ''),
+            (string) ($_POST['footer_text'] ?? ''),
+            isset($_POST['show_summary']),
+            isset($_POST['show_details']),
+            (int) $actor['id']
+        );
+        $audit->record((int) $actor['id'], 'printing.template_updated', 'print_template', 'sales_summary');
+        $_SESSION['_flash'] = 'Template laporan berhasil disimpan.';
+        header('Location: /print-settings', true, 303);
+        exit;
+    }
+
+    if ($method === 'GET' && $path === '/reports/print') {
+        $actor = AuthGuard::requireAuthenticated();
+        $isSuperadmin = $gate->allows((int) $actor['id'], 'printing.manage');
+        if (!$isSuperadmin && !$gate->allows((int) $actor['id'], 'reports.view')) {
+            http_response_code(403);
+            throw new RuntimeException('Permission denied.');
+        }
+        $printManager = new PrintManagementService($db);
+        $settings = $printManager->settings();
+        if (!$printManager->canPrint($settings, $isSuperadmin)) {
+            http_response_code(403);
+            throw new RuntimeException('Fitur cetak sedang dinonaktifkan.');
+        }
+        $report = (new PublishedReportService($db))->getForPrint((int) $actor['id'], (int) ($_GET['id'] ?? 0));
+        if ($report === null) {
+            http_response_code(404);
+            throw new RuntimeException('Laporan tidak ditemukan.');
+        }
+        $template = $printManager->template();
+        if ((int) $template['is_active'] !== 1) {
+            http_response_code(403);
+            throw new RuntimeException('Template cetak tidak aktif.');
+        }
+        $snapshot = $report['snapshot'] ?? [];
+        $summary = $snapshot['summary'] ?? [];
+        $formatMoney = static fn (mixed $value): string => 'Rp ' . number_format((float) $value, 0, ',', '.');
+        $orientation = $template['orientation'] === 'landscape' ? 'landscape' : 'portrait';
+        $paper = $template['page_size'] === 'LETTER' ? 'Letter' : 'A4';
+        header('Content-Type: text/html; charset=utf-8');
+        header('Cache-Control: no-store, private');
+        echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' . $escape($report['title']) . '</title><style>';
+        echo '@page{size:' . $paper . ' ' . $orientation . ';margin:16mm}body{font:12px Arial,sans-serif;color:#172033;margin:0}.toolbar{padding:14px;background:#eef2f7;display:flex;gap:10px}.toolbar button,.toolbar a{border:0;padding:9px 14px;border-radius:6px;background:#2563eb;color:white;text-decoration:none;font:inherit;cursor:pointer}.sheet{max-width:1100px;margin:24px auto;padding:20px}h1{font-size:22px;margin:0 0 5px}.muted{color:#64748b}.meta{margin:18px 0;padding:12px;background:#f8fafc}table{width:100%;border-collapse:collapse;margin-top:12px}th,td{border-bottom:1px solid #dbe2ea;padding:8px;text-align:left}th{background:#f1f5f9}.totals{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}.metric{border:1px solid #dbe2ea;padding:12px}.metric strong{display:block;font-size:16px;margin-top:6px}.footer{margin-top:28px;border-top:1px solid #dbe2ea;padding-top:12px;color:#64748b}@media print{.toolbar{display:none}.sheet{margin:0;padding:0;max-width:none}body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}';
+        echo '</style></head><body><div class="toolbar"><button onclick="window.print()">Cetak</button><a href="/reports">Kembali</a></div><main class="sheet"><h1>' . $escape($template['header_text']) . '</h1><h2>' . $escape($report['title']) . '</h2>';
+        echo '<div class="muted">' . $escape($report['agent_code'] . ' — ' . $report['agent_name']) . ' · Periode ' . $escape($report['period_start'] . ' s/d ' . $report['period_end']) . ' · Revisi ' . $escape($report['revision_no']) . '</div>';
+        if ((int) $template['show_summary'] === 1) {
+            echo '<section class="totals"><div class="metric">Jumlah transaksi<strong>' . $escape($summary['sales_count'] ?? 0) . '</strong></div><div class="metric">Total HPP<strong>' . $escape($formatMoney($summary['hpp_total'] ?? 0)) . '</strong></div><div class="metric">Total harga jual<strong>' . $escape($formatMoney($summary['sell_total'] ?? 0)) . '</strong></div></section><p><strong>Total margin: ' . $escape($formatMoney($summary['margin_total'] ?? 0)) . '</strong></p>';
+        }
+        if ((int) $template['show_details'] === 1 && is_array($snapshot['sales'] ?? null)) {
+            echo '<h3>Rincian transaksi</h3><table><thead><tr><th>No.</th><th>Voucher</th><th>Paket</th><th>Waktu</th><th>HPP</th><th>Harga jual</th><th>Margin</th></tr></thead><tbody>';
+            foreach ($snapshot['sales'] as $index => $sale) {
+                echo '<tr><td>' . $escape($index + 1) . '</td><td>' . $escape($sale['voucher'] ?? '') . '</td><td>' . $escape($sale['package'] ?? '') . '</td><td>' . $escape($sale['sold_at'] ?? '') . '</td><td>' . $escape($formatMoney($sale['hpp'] ?? 0)) . '</td><td>' . $escape($formatMoney($sale['sell_price'] ?? 0)) . '</td><td>' . $escape($formatMoney($sale['margin'] ?? 0)) . '</td></tr>';
+            }
+            echo '</tbody></table>';
+        }
+        echo '<div class="footer">' . $escape($template['footer_text']) . '</div></main></body></html>';
+        exit;
+    }
+
     if ($method === 'GET' && $path === '/reports') {
         $actor = AuthGuard::requireAuthenticated();
         $canPublish = $gate->allows((int) $actor['id'], 'reports.publish');
@@ -853,9 +972,17 @@ try {
             } else {
                 $body .= '—';
             }
+            $body .= '</td><td>';
+            $printManager = new PrintManagementService($db);
+            $isSuperadmin = $gate->allows((int) $actor['id'], 'printing.manage');
+            if ($report['status'] === 'published' && $printManager->canPrint($printManager->settings(), $isSuperadmin)) {
+                $body .= '<a class="button secondary" href="/reports/print?id=' . $escape($report['id']) . '" target="_blank" rel="noopener">Cetak</a>';
+            } else {
+                $body .= '—';
+            }
             $body .= '</td></tr>';
             if (is_array($snapshot['sales'] ?? null) && $snapshot['sales'] !== []) {
-                $body .= '<tr><td colspan="10"><details><summary>Lihat rincian ' . $escape(count($snapshot['sales'])) . ' transaksi</summary><div style="overflow-x:auto"><table><thead><tr><th>Voucher</th><th>Paket</th><th>Waktu</th><th>HPP</th><th>Harga jual</th><th>Margin</th></tr></thead><tbody>';
+                $body .= '<tr><td colspan="11"><details><summary>Lihat rincian ' . $escape(count($snapshot['sales'])) . ' transaksi</summary><div style="overflow-x:auto"><table><thead><tr><th>Voucher</th><th>Paket</th><th>Waktu</th><th>HPP</th><th>Harga jual</th><th>Margin</th></tr></thead><tbody>';
                 foreach ($snapshot['sales'] as $sale) {
                     $body .= '<tr><td>' . $escape($sale['voucher'] ?? '') . '</td><td>' . $escape($sale['package'] ?? '') .
                         '</td><td>' . $escape($sale['sold_at'] ?? '') . '</td><td>Rp ' . $escape(number_format((float) ($sale['hpp'] ?? 0), 0, ',', '.')) .
@@ -865,7 +992,7 @@ try {
                 $body .= '</tbody></table></div></details></td></tr>';
             }
         }
-        if ($reports === []) $body .= '<tr><td colspan="10">Belum ada laporan yang diterbitkan.</td></tr>';
+        if ($reports === []) $body .= '<tr><td colspan="11">Belum ada laporan yang diterbitkan.</td></tr>';
         $body .= '</tbody></table></div></section>';
         $page('Laporan', $body);
         exit;
