@@ -250,9 +250,10 @@ final class BillingService
 
             $insert = $this->db->prepare('INSERT INTO payment_allocations (payment_id, invoice_id, amount, created_by) VALUES (:payment, :invoice, :amount, :actor)');
             $insert->execute(['payment' => $paymentId, 'invoice' => $invoiceId, 'amount' => $value, 'actor' => $actorId]);
+            $allocationId = (int) $this->db->lastInsertId();
             $this->refreshInvoiceStatus($invoiceId);
             $this->db->commit();
-            return (int) $this->db->lastInsertId();
+            return $allocationId;
         } catch (Throwable $exception) {
             if ($this->db->inTransaction()) $this->db->rollBack();
             throw $exception;
