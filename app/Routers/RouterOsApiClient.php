@@ -44,6 +44,68 @@ final class RouterOsApiClient
         }
     }
 
+    /**
+     * Read-only monitoring snapshot for the router dashboard.
+     *
+     * @return array{identity:string,resource:array<string,string>,interfaces:list<array<string,string>>}
+     */
+    public function readMonitoringSnapshot(string $username, string $password): array
+    {
+        $this->openSocket();
+        try {
+            $this->authenticateFromCredentials($username, $password);
+
+            $resourceReply = $this->talk(['/system/resource/print']);
+            if ($this->findSentence($resourceReply, '!done') === null) {
+                throw new RuntimeException($this->trapMessage($resourceReply) ?? 'Gagal membaca resource MikroTik.');
+            }
+            $resource = $this->findSentence($resourceReply, '!re') ?? [];
+
+            $identityReply = $this->talk(['/system/identity/print']);
+            if ($this->findSentence($identityReply, '!done') === null) {
+                throw new RuntimeException($this->trapMessage($identityReply) ?? 'Gagal membaca identity MikroTik.');
+            }
+            $identityRecord = $this->findSentence($identityReply, '!re') ?? [];
+
+            $interfaceReply = $this->talk(['/interface/print']);
+            if ($this->findSentence($interfaceReply, '!done') === null) {
+                throw new RuntimeException($this->trapMessage($interfaceReply) ?? 'Gagal membaca interface MikroTik.');
+            }
+
+            $interfaces = [];
+            foreach ($interfaceReply as $sentence) {
+                if (($sentence['!type'] ?? null) !== '!re') continue;
+                $interfaces[] = [
+                    'name' => (string) ($sentence['name'] ?? '-'),
+                    'type' => (string) ($sentence['type'] ?? '-'),
+                    'running' => (string) ($sentence['running'] ?? 'false'),
+                    'disabled' => (string) ($sentence['disabled'] ?? 'false'),
+                    'mac_address' => (string) ($sentence['mac-address'] ?? ''),
+                    'rx_byte' => (string) ($sentence['rx-byte'] ?? ''),
+                    'tx_byte' => (string) ($sentence['tx-byte'] ?? ''),
+                ];
+            }
+
+            $allowedResourceFields = [
+                'version', 'board-name', 'architecture-name', 'uptime',
+                'cpu-load', 'cpu-count', 'cpu-frequency',
+                'free-memory', 'total-memory', 'free-hdd-space', 'total-hdd-space',
+            ];
+            $safeResource = [];
+            foreach ($allowedResourceFields as $field) {
+                if (isset($resource[$field])) $safeResource[$field] = (string) $resource[$field];
+            }
+
+            return [
+                'identity' => (string) ($identityRecord['name'] ?? 'MikroTik'),
+                'resource' => $safeResource,
+                'interfaces' => $interfaces,
+            ];
+        } finally {
+            $this->close();
+        }
+    }
+
     public function addHotspotUser(
         string $apiUsername,
         string $apiPassword,
