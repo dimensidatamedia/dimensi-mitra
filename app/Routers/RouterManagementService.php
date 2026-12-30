@@ -151,6 +151,21 @@ final class RouterManagementService
         )->fetchAll(PDO::FETCH_ASSOC);
     }
 
+    public function listForAgent(int $agentId): array
+    {
+        $statement = $this->db->prepare(
+            "SELECT r.id, r.code, r.name, r.routeros_version, r.vpn_address,
+                    r.status, r.last_connected_at
+             FROM routers r
+             INNER JOIN router_agent_assignments ra ON ra.router_id = r.id
+             WHERE ra.agent_id = :agent_id AND ra.ended_at IS NULL
+               AND r.status = 'active' AND r.deleted_at IS NULL
+             ORDER BY r.name"
+        );
+        $statement->execute(['agent_id' => $agentId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     public function connectionCredentials(int $routerId): array
     {
         $statement = $this->db->prepare(
@@ -172,6 +187,22 @@ final class RouterManagementService
         ];
     }
 
+    private function isPrivateVpnAddress(string $address): bool
+    {
+        $packed = @inet_pton($address);
+        if ($packed === false) return false;
+
+        if (strlen($packed) === 4) {
+            $octets = array_values(unpack('C4', $packed));
+            [$a, $b] = $octets;
+            return $a === 10
+                || ($a === 172 && $b >= 16 && $b <= 31)
+                || ($a === 192 && $b === 168);
+        }
+
+        return strlen($packed) === 16 && (ord($packed[0]) & 0xfe) === 0xfc;
+    }
+
     private function validate(array $input, bool $requirePassword = true): array
     {
         $code = strtoupper(trim((string) ($input['code'] ?? '')));
@@ -186,8 +217,8 @@ final class RouterManagementService
         if (!preg_match('/^[A-Z0-9_-]{3,40}$/', $code)) throw new RuntimeException('Kode router harus 3–40 karakter A-Z, 0-9, _ atau -.');
         if ($name === '' || mb_strlen($name) > 120) throw new RuntimeException('Nama router tidak valid.');
         if (!in_array($version, ['v6', 'v7', 'unknown'], true)) throw new RuntimeException('Versi RouterOS tidak valid.');
-        if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_NO_RES_RANGE) === false) {
-            throw new RuntimeException('Alamat router harus berupa IP VPN/private yang valid.');
+        if (!$this->isPrivateVpnAddress($address)) {
+            throw new RuntimeException('Alamat router wajib berupa IP privat/VPN (RFC1918 atau IPv6 ULA).');
         }
         if (($tls && $port !== 8729) || (!$tls && $port !== 8728)) {
             throw new RuntimeException('Gunakan port 8728 tanpa TLS atau 8729 dengan TLS.');
