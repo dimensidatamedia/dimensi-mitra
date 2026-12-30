@@ -7,6 +7,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 use App\Security\SecretCipher;
 use App\Vouchers\VoucherSecretCipher;
 use App\Billing\BillingService;
+use App\Sync\RouterInventoryReconciliationService;
 
 $tests = 0;
 $assert = static function (bool $condition, string $message) use (&$tests): void {
