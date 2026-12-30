@@ -52,6 +52,43 @@ final class SyncCenterService
         }
     }
 
+    /**
+     * Return work abandoned by a terminated CLI process to the queue.
+     * Sales writes are idempotent, so re-reading usage counters is safe.
+     */
+    public function recoverStaleItems(int $staleMinutes = 15): int
+    {
+        $staleMinutes = max(5, min(120, $staleMinutes));
+        $recover = $this->db->prepare(
+            "UPDATE sync_job_items
+             SET status = 'queued', started_at = NULL,
+                 error_message = 'Worker terhenti; pekerjaan dikembalikan ke antrean.'
+             WHERE status = 'running'
+               AND started_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL " . $staleMinutes . " MINUTE)"
+        );
+        $recover->execute();
+
+        $this->db->exec(
+            "UPDATE sync_jobs j
+             SET j.status = 'queued', j.finished_at = NULL
+             WHERE j.status = 'running'
+               AND EXISTS (SELECT 1 FROM sync_job_items i WHERE i.sync_job_id = j.id AND i.status = 'queued')"
+        );
+        $this->db->exec(
+            "UPDATE sync_jobs j
+             SET j.status = IF(
+                 EXISTS (SELECT 1 FROM sync_job_items i WHERE i.sync_job_id = j.id AND i.status = 'failed'),
+                 'partial', 'completed'
+             ),
+             j.completed_routers = (SELECT COUNT(*) FROM sync_job_items i WHERE i.sync_job_id = j.id AND i.status = 'completed'),
+             j.failed_routers = (SELECT COUNT(*) FROM sync_job_items i WHERE i.sync_job_id = j.id AND i.status = 'failed'),
+             j.finished_at = UTC_TIMESTAMP()
+             WHERE j.status = 'running'
+               AND NOT EXISTS (SELECT 1 FROM sync_job_items i WHERE i.sync_job_id = j.id AND i.status IN ('queued', 'running'))"
+        );
+        return $recover->rowCount();
+    }
+
     public function listRecent(int $limit = 30): array
     {
         $limit = max(1, min(100, $limit));
