@@ -54,6 +54,8 @@ jobs:
           - app/Packages/PackageManagementService.php
           - app/Vouchers/VoucherManagementService.php
           - app/Vouchers/VoucherSecretCipher.php
+          - app/Sales/FirstLoginSaleService.php
+          - app/Sales/FirstLoginSaleSyncService.php
           - bootstrap/app.php
           - bin/provision-superadmin.php
           - config/app.php
