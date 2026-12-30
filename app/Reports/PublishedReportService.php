@@ -55,6 +55,14 @@ final class PublishedReportService
         return $this->decodeRows($query->fetchAll(PDO::FETCH_ASSOC));
     }
 
+    public function listAgents(): array
+    {
+        return $this->db->query(
+            "SELECT id, code, display_name FROM agents
+             WHERE status = 'active' AND deleted_at IS NULL ORDER BY display_name"
+        )->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     public function publishSalesSummary(int $agentId, string $periodStart, string $periodEnd, string $title, int $actorId): int
     {
         $start = $this->validDate($periodStart);
