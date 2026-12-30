@@ -61,6 +61,34 @@ $lengthCases = [
 foreach ($lengthCases as $length => $expectedHex) {
     $assert(bin2hex($encodeLength->invoke($apiClient, $length)) === $expectedHex, 'RouterOS API length encoding boundary ' . $length);
 }
+$tooLargeLengthRejected = false;
+try {
+    $encodeLength->invoke($apiClient, 0x100000000);
+} catch (ReflectionException|RuntimeException) {
+    $tooLargeLengthRejected = true;
+}
+$assert($tooLargeLengthRejected, 'RouterOS API word length above uint32 is rejected');
+
+$parseSentence = new ReflectionMethod(RouterOsApiClient::class, 'parseSentence');
+$parsedApiRecord = $parseSentence->invoke($apiClient, [
+    '!re', '=name=VOUCHER01', '=profile=PAKET-A', '=comment=dimensi-mitra|package=A', '=disabled=true',
+]);
+$assert(
+    $parsedApiRecord === [
+        '!type' => '!re',
+        'name' => 'VOUCHER01',
+        'profile' => 'PAKET-A',
+        'comment' => 'dimensi-mitra|package=A',
+        'disabled' => 'true',
+    ],
+    'RouterOS API sentence attributes are parsed without losing comment separators'
+);
+$trapMessage = new ReflectionMethod(RouterOsApiClient::class, 'trapMessage');
+$assert(
+    $trapMessage->invoke($apiClient, [['!type' => '!trap', 'message' => 'not enough permissions']]) === 'not enough permissions',
+    'RouterOS API trap message is preserved for diagnostics'
+);
+
 $invalidLengthRejected = false;
 try {
     $encodeLength->invoke($apiClient, -1);
