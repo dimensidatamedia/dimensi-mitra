@@ -41,3 +41,16 @@ Superadmin users with the sync.run permission can open /sync, enqueue a run, and
 - Unknown voucher-write outcomes are not automatically resolved or retried.
 - The worker does not delete or modify RouterOS users.
 - Live RouterOS v6/v7 verification and production cron installation remain deployment tasks.
+
+
+## Read-only router inventory reconciliation
+
+Apply migration `202612300014_create_sync_anomalies.sql`, then run:
+
+```sh
+php bin/reconcile-router-inventory.php
+```
+
+The CLI worker reads DIMENSI MITRA-tagged Hotspot users from each active router and compares them with SQL voucher records. It records and deduplicates open anomalies for SQL-only vouchers, router-only users, profile/comment/disabled-state mismatches, and duplicate usernames. An anomaly that is absent from a later successful inventory snapshot is marked resolved with an automatic observation note. A per-router MariaDB advisory lock prevents overlapping reconciliation of the same router.
+
+This worker never creates, edits, disables, enables, or deletes RouterOS users. It does not expose voucher passwords. A router read failure leaves prior anomaly state unchanged; it is not treated as an empty inventory. Unknown voucher write outcomes remain a separate manual investigation. The inventory reader uses the RouterOS `/ip/hotspot/user/print` API and still requires controlled RouterOS v6/v7 protocol verification.
