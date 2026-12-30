@@ -25,5 +25,9 @@
     }
   },
   "minimum-stability": "stable",
-  "prefer-stable": true
+  "prefer-stable": true,
+  "scripts": {
+    "test": "php tests/run.php",
+    "lint": "find app bootstrap bin config public tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l"
+  }
 }
