@@ -9,7 +9,7 @@
 - [ ] Implement package/profile mapping and assignments.
 - [x] Implement the initial SQL voucher generator and pending/active/unknown lifecycle baseline.
 - [x] Implement first-login sale detection from RouterOS usage counters with SQL idempotency (live protocol validation remains open).
-- [x] Implement read-only RouterOS inventory reconciliation and durable anomaly detection (manual resolution workflows and retry queue enhancements remain open).
+- [x] Implement read-only RouterOS inventory reconciliation, durable anomaly detection, and Superadmin Anomaly Center with audited manual resolution (live protocol verification remains open).
 - [x] Implement HPP invoices, partial payments, allocations, reversals, voids, and reissue history.
 - [x] Implement immutable sales-report snapshots, revisions, Mitra read-only access, and withdrawal history.
 - [x] Implement global print controls, safe report templates, and ownership-checked controlled printing.
