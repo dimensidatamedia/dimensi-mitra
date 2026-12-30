@@ -293,10 +293,10 @@ final class BillingService
             if (!$invoice || $invoice['status'] === 'void') throw new RuntimeException('Invoice tidak ditemukan atau sudah dibatalkan.');
             $allocated = $this->db->prepare(
                 "SELECT CAST(COALESCE(SUM(pa.amount), 0) - COALESCE((SELECT SUM(ar.amount) FROM payment_allocation_reversals ar
-                    JOIN payment_allocations pa2 ON pa2.id = ar.allocation_id WHERE pa2.invoice_id = :invoice_id), 0) AS DECIMAL(14,2))
-                 FROM payment_allocations pa WHERE pa.invoice_id = :invoice_id"
+                    JOIN payment_allocations pa2 ON pa2.id = ar.allocation_id WHERE pa2.invoice_id = :invoice_id2), 0) AS DECIMAL(14,2))
+                 FROM payment_allocations pa WHERE pa.invoice_id = :invoice_id1"
             );
-            $allocated->execute(['invoice_id' => $invoiceId]);
+            $allocated->execute(['invoice_id1' => $invoiceId, 'invoice_id2' => $invoiceId]);
             if ((float) $allocated->fetchColumn() > 0) throw new RuntimeException('Balikkan seluruh alokasi pembayaran sebelum membatalkan invoice.');
             $release = $this->db->prepare('UPDATE invoice_sale_claims SET released_at = UTC_TIMESTAMP(), release_reason = :reason WHERE invoice_id = :id AND released_at IS NULL');
             $release->execute(['reason' => mb_substr($reason, 0, 500), 'id' => $invoiceId]);
