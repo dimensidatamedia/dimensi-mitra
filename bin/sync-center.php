@@ -27,7 +27,7 @@ try {
     );
 
     if (isset($options['enqueue'])) {
-        $jobId = $center->enqueueRouterSync(0);
+        $jobId = $center->enqueueRouterSync(null);
         fwrite(STDOUT, 'Queued Sync Center job #' . $jobId . PHP_EOL);
     }
 
