@@ -5,3 +5,6 @@
 /storage/sessions/*
 /storage/tmp/*
 /.DS_Store
+/storage/backups/
+*.dmbak
+*.dmbak.partial
