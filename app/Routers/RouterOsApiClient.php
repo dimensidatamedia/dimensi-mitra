@@ -1,0 +1,245 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Routers;
+
+use RuntimeException;
+
+final class RouterOsApiClient
+{
+    private $stream = null;
+
+    public function __construct(
+        private readonly string $address,
+        private readonly int $port,
+        private readonly bool $tls,
+        private readonly int $timeoutSeconds = 5
+    ) {
+        if ($timeoutSeconds < 1 || $timeoutSeconds > 30) {
+            throw new RuntimeException('Timeout koneksi router tidak valid.');
+        }
+    }
+
+    public function connect(string $username, string $password): array
+    {
+        $this->openSocket();
+        try {
+            $login = $this->talk(['/login', '=name=' . $username, '=password=' . $password]);
+            $done = $this->findSentence($login, '!done');
+
+            // RouterOS releases before the modern plain login response use a challenge.
+            if ($done !== null && isset($done['ret'])) {
+                $challenge = hex2bin($done['ret']);
+                if ($challenge === false) {
+                    throw new RuntimeException('Challenge autentikasi router tidak valid.');
+                }
+                $response = '00' . md5("\x00" . $password . $challenge);
+                $login = $this->talk(['/login', '=name=' . $username, '=response=' . $response]);
+            }
+
+            if ($this->findSentence($login, '!done') === null) {
+                throw new RuntimeException($this->trapMessage($login) ?? 'Autentikasi API router gagal.');
+            }
+
+            $resource = $this->talk(['/system/resource/print']);
+            if ($this->findSentence($resource, '!done') === null) {
+                throw new RuntimeException($this->trapMessage($resource) ?? 'Router tidak merespons perintah resource.');
+            }
+
+            $record = $this->findSentence($resource, '!re') ?? [];
+            return [
+                'identity' => $record['board-name'] ?? 'MikroTik',
+                'version' => $record['version'] ?? null,
+                'uptime' => $record['uptime'] ?? null,
+                'architecture' => $record['architecture-name'] ?? null,
+            ];
+        } finally {
+            $this->close();
+        }
+    }
+
+    private function openSocket(): void
+    {
+        $scheme = $this->tls ? 'tls' : 'tcp';
+        $contextOptions = [];
+        if ($this->tls) {
+            $contextOptions['ssl'] = [
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+                'peer_name' => $this->address,
+                'allow_self_signed' => false,
+            ];
+            $caFile = (string) ($_ENV['ROUTER_API_CA_FILE'] ?? '');
+            if ($caFile !== '') {
+                if (!is_file($caFile) || !is_readable($caFile)) {
+                    throw new RuntimeException('File CA Router API tidak dapat dibaca.');
+                }
+                $contextOptions['ssl']['cafile'] = $caFile;
+            }
+        }
+
+        $context = stream_context_create($contextOptions);
+        $errno = 0;
+        $error = '';
+        $stream = @stream_socket_client(
+            $scheme . '://' . $this->address . ':' . $this->port,
+            $errno,
+            $error,
+            $this->timeoutSeconds,
+            STREAM_CLIENT_CONNECT,
+            $context
+        );
+
+        if (!is_resource($stream)) {
+            throw new RuntimeException('Koneksi ke router gagal (code ' . $errno . ').');
+        }
+
+        stream_set_timeout($stream, $this->timeoutSeconds);
+        $this->stream = $stream;
+    }
+
+    private function talk(array $words): array
+    {
+        $this->writeSentence($words);
+        $sentences = [];
+
+        while (true) {
+            $sentence = $this->readSentence();
+            if ($sentence === []) continue;
+
+            $parsed = $this->parseSentence($sentence);
+            $sentences[] = $parsed;
+
+            if (in_array($sentence[0], ['!done', '!trap', '!fatal'], true)) {
+                if ($sentence[0] === '!trap' || $sentence[0] === '!fatal') {
+                    return $sentences;
+                }
+                if ($sentence[0] === '!done') {
+                    return $sentences;
+                }
+            }
+        }
+    }
+
+    private function writeSentence(array $words): void
+    {
+        foreach ($words as $word) {
+            $this->writeAll($this->encodeLength(strlen($word)) . $word);
+        }
+        $this->writeAll("\x00");
+    }
+
+    private function readSentence(): array
+    {
+        $words = [];
+        while (true) {
+            $length = $this->readLength();
+            if ($length === 0) return $words;
+            $word = $this->readExact($length);
+            $words[] = $word;
+        }
+    }
+
+    private function encodeLength(int $length): string
+    {
+        if ($length < 0x80) return chr($length);
+        if ($length < 0x4000) return chr(($length >> 8) | 0x80) . chr($length & 0xff);
+        if ($length < 0x200000) return chr(($length >> 16) | 0xc0) . chr(($length >> 8) & 0xff) . chr($length & 0xff);
+        if ($length < 0x10000000) {
+            return chr(($length >> 24) | 0xe0) . chr(($length >> 16) & 0xff) .
+                chr(($length >> 8) & 0xff) . chr($length & 0xff);
+        }
+
+        return "\xf0" . pack('N', $length);
+    }
+
+    private function readLength(): int
+    {
+        $first = ord($this->readExact(1));
+        if (($first & 0x80) === 0) return $first;
+        if (($first & 0xc0) === 0x80) {
+            return (($first & 0x3f) << 8) | ord($this->readExact(1));
+        }
+        if (($first & 0xe0) === 0xc0) {
+            return (($first & 0x1f) << 16) | (ord($this->readExact(1)) << 8) | ord($this->readExact(1));
+        }
+        if (($first & 0xf0) === 0xe0) {
+            return (($first & 0x0f) << 24) | (ord($this->readExact(1)) << 16) |
+                (ord($this->readExact(1)) << 8) | ord($this->readExact(1));
+        }
+        if ($first === 0xf0) {
+            $unpacked = unpack('Nlength', $this->readExact(4));
+            return (int) $unpacked['length'];
+        }
+
+        throw new RuntimeException('Panjang paket API RouterOS tidak valid.');
+    }
+
+    private function readExact(int $length): string
+    {
+        if (!is_resource($this->stream)) throw new RuntimeException('Socket router belum aktif.');
+        $data = '';
+        while (strlen($data) < $length) {
+            $chunk = fread($this->stream, $length - strlen($data));
+            if ($chunk === false || $chunk === '') {
+                $meta = stream_get_meta_data($this->stream);
+                throw new RuntimeException(!empty($meta['timed_out']) ? 'Koneksi router timeout.' : 'Koneksi router terputus.');
+            }
+            $data .= $chunk;
+        }
+        return $data;
+    }
+
+    private function writeAll(string $data): void
+    {
+        if (!is_resource($this->stream)) throw new RuntimeException('Socket router belum aktif.');
+        $offset = 0;
+        while ($offset < strlen($data)) {
+            $written = fwrite($this->stream, substr($data, $offset));
+            if ($written === false || $written === 0) {
+                throw new RuntimeException('Gagal mengirim data ke router.');
+            }
+            $offset += $written;
+        }
+    }
+
+    private function parseSentence(array $words): array
+    {
+        $result = ['!type' => array_shift($words)];
+        foreach ($words as $word) {
+            if (str_starts_with($word, '=')) {
+                $separator = strpos($word, '=', 1);
+                if ($separator !== false) {
+                    $result[substr($word, 1, $separator - 1)] = substr($word, $separator + 1);
+                }
+            }
+        }
+        return $result;
+    }
+
+    private function findSentence(array $sentences, string $type): ?array
+    {
+        foreach ($sentences as $sentence) {
+            if (($sentence['!type'] ?? null) === $type) return $sentence;
+        }
+        return null;
+    }
+
+    private function trapMessage(array $sentences): ?string
+    {
+        $trap = $this->findSentence($sentences, '!trap') ?? $this->findSentence($sentences, '!fatal');
+        return isset($trap['message']) ? (string) $trap['message'] : null;
+    }
+
+    private function close(): void
+    {
+        if (is_resource($this->stream)) fclose($this->stream);
+        $this->stream = null;
+    }
+
+    public function __destruct()
+    {
+        $this->close();
+    }
+}
