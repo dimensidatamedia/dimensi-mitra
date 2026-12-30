@@ -7,6 +7,7 @@ namespace App\Sync;
 use App\Routers\RouterConnectionService;
 use App\Sales\FirstLoginSaleSyncService;
 use PDO;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -48,6 +49,12 @@ final class SyncCenterService
             return $jobId;
         } catch (Throwable $exception) {
             if ($this->db->inTransaction()) $this->db->rollBack();
+            if ($exception instanceof PDOException && $exception->getCode() === '23000') {
+                $active = $this->db->query(
+                    "SELECT id FROM sync_jobs WHERE status IN ('queued', 'running') ORDER BY id DESC LIMIT 1"
+                )->fetchColumn();
+                if ($active !== false) return (int) $active;
+            }
             throw $exception;
         }
     }
