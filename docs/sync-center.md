@@ -54,3 +54,12 @@ php bin/reconcile-router-inventory.php
 The CLI worker reads DIMENSI MITRA-tagged Hotspot users from each active router and compares them with SQL voucher records. It records and deduplicates open anomalies for SQL-only vouchers, router-only users, profile/comment/disabled-state mismatches, and duplicate usernames. An anomaly that is absent from a later successful inventory snapshot is marked resolved with an automatic observation note. A per-router MariaDB advisory lock prevents overlapping reconciliation of the same router.
 
 This worker never creates, edits, disables, enables, or deletes RouterOS users. It does not expose voucher passwords. A router read failure leaves prior anomaly state unchanged; it is not treated as an empty inventory. Unknown voucher write outcomes remain a separate manual investigation. The inventory reader uses the RouterOS `/ip/hotspot/user/print` API and still requires controlled RouterOS v6/v7 protocol verification.
+
+
+## Anomaly Center
+
+Superadmin with `sync.anomalies.manage` can open `/anomalies` to filter open/resolved records by router and anomaly type, inspect safe JSON comparison details, and review severity and occurrence history. Open records can be manually marked resolved only with an 8–500 character note. The actor, timestamp, and note are retained, and the action is written to the audit log.
+
+Manual resolution only closes the current observation record. It does not issue any RouterOS command and does not claim the router was changed. If a later successful reconciliation still detects the discrepancy, a new open observation is recorded. Anomalies that disappear from a successful inventory snapshot are also automatically marked resolved by the reconciliation worker.
+
+Apply the migration before opening the page; the migration grants this permission to the Superadmin role only. Mitra accounts do not receive access.
