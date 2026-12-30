@@ -338,7 +338,8 @@ try {
                 '</td><td>' . $escape($row['agent_name'] ?? '-') . '</td><td>' . $escape($row['status']) .
                 (!empty($row['last_connected_at']) ? '<br><span class="muted">Terhubung: ' . $escape($row['last_connected_at']) . '</span>' : '') . '</td>';
             if ($isAdmin) {
-                $body .= '<td><form method="post" action="/routers/test" style="margin-bottom:8px">' . $csrf() .
+                $body .= '<td><a class="button secondary" style="display:inline-block;margin-bottom:8px" href="/routers/monitor?router_id=' . $escape($row['id']) . '">Monitoring</a>' .
+                    '<form method="post" action="/routers/test" style="margin-bottom:8px">' . $csrf() .
                     '<input type="hidden" name="router_id" value="' . $escape($row['id']) . '">' .
                     '<button class="secondary" type="submit">Tes koneksi</button></form>' .
                     '<form method="post" action="/routers/status">' . $csrf() .
@@ -366,6 +367,100 @@ try {
         if ($rows === []) $body .= '<tr><td colspan="6">Belum ada router yang ditugaskan.</td></tr>';
         $body .= '</tbody></table></div></section>';
         $page('Router MikroTik', $body);
+        exit;
+    }
+
+    if ($method === 'GET' && $path === '/routers/monitor') {
+        $user = AuthGuard::requireAuthenticated();
+        $routerId = filter_var($_GET['router_id'] ?? null, FILTER_VALIDATE_INT);
+        if (!$routerId) throw new RuntimeException('Router tidak valid.');
+
+        $routerManagement = new RouterManagementService($db);
+        $isAdmin = $gate->allows((int) $user['id'], 'routers.manage');
+        if (!$isAdmin && !$gate->allows((int) $user['id'], 'routers.view')) {
+            http_response_code(403);
+            throw new RuntimeException('Permission denied.');
+        }
+        $availableRouters = $isAdmin
+            ? $routerManagement->list()
+            : (function () use ($db, $user, $routerManagement): array {
+                $agentQuery = $db->prepare('SELECT id FROM agents WHERE user_id = :user_id AND deleted_at IS NULL');
+                $agentQuery->execute(['user_id' => (int) $user['id']]);
+                $agentId = $agentQuery->fetchColumn();
+                return $agentId === false ? [] : $routerManagement->listForAgent((int) $agentId);
+            })();
+        $router = null;
+        foreach ($availableRouters as $candidate) {
+            if ((int) $candidate['id'] === (int) $routerId) {
+                $router = $candidate;
+                break;
+            }
+        }
+        if (!is_array($router)) {
+            http_response_code(404);
+            throw new RuntimeException('Router tidak ditemukan atau tidak ditugaskan kepada akun ini.');
+        }
+
+        $monitor = (new RouterConnectionService($db, $routerManagement))->monitor((int) $routerId);
+        $body = '<div class="top"><div><h1>Monitoring MikroTik</h1><p>' . $escape($router['code']) . ' · ' . $escape($router['name']) . ' · ' .
+            $escape($router['vpn_address']) . '</p></div><div><a class="button secondary" href="/routers">Kembali ke router</a> ' .
+            '<a class="button" href="/routers/monitor?router_id=' . $escape($routerId) . '">Perbarui data</a></div></div>' . $flashHtml;
+
+        if (!$monitor['success']) {
+            $body .= '<section class="panel"><strong>Koneksi gagal</strong><p>' . $escape($monitor['message']) . '</p></section>';
+            $page('Monitoring MikroTik', $body);
+            exit;
+        }
+
+        $details = $monitor['details'];
+        $resource = $details['resource'];
+        $bytes = static function (string $value): string {
+            $number = (float) $value;
+            if ($number >= 1073741824) return number_format($number / 1073741824, 2) . ' GB';
+            if ($number >= 1048576) return number_format($number / 1048576, 1) . ' MB';
+            if ($number >= 1024) return number_format($number / 1024, 1) . ' KB';
+            return number_format($number, 0) . ' B';
+        };
+        $metric = static function (string $label, string $value): string {
+            return '<div class="panel"><div class="muted">' . htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') .
+                '</div><div class="metric">' . htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') . '</div></div>';
+        };
+        $version = (string) ($resource['version'] ?? 'Tidak diketahui');
+        $board = (string) ($resource['board-name'] ?? 'Tidak diketahui');
+        $cpu = isset($resource['cpu-load']) ? $resource['cpu-load'] . '%' : '—';
+        $memory = isset($resource['free-memory'], $resource['total-memory'])
+            ? $bytes($resource['free-memory']) . ' bebas / ' . $bytes($resource['total-memory']) . ' total'
+            : '—';
+        $storage = isset($resource['free-hdd-space'], $resource['total-hdd-space'])
+            ? $bytes($resource['free-hdd-space']) . ' bebas / ' . $bytes($resource['total-hdd-space']) . ' total'
+            : '—';
+        $body .= '<section class="grid">' .
+            $metric('Identity', (string) ($details['identity'] ?? 'MikroTik')) .
+            $metric('Board', $board) .
+            $metric('RouterOS', $version . ' (' . $details['version_family'] . ')') .
+            $metric('CPU', $cpu) .
+            $metric('RAM', $memory) .
+            $metric('Storage', $storage) .
+            $metric('Uptime', (string) ($resource['uptime'] ?? '—')) .
+            $metric('Arsitektur', (string) ($resource['architecture-name'] ?? '—')) .
+            '</section>';
+
+        $interfaces = $details['interfaces'];
+        $runningCount = count(array_filter($interfaces, static fn (array $item): bool =>
+            $item['running'] === 'true' && $item['disabled'] !== 'true'
+        ));
+        $body .= '<section class="panel"><div class="top"><div><h2>Interface</h2><p>' .
+            $escape($runningCount) . ' aktif dari ' . $escape(count($interfaces)) . ' interface terdeteksi.</p></div></div>' .
+            '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Tipe</th><th>Status</th><th>MAC Address</th></tr></thead><tbody>';
+        foreach ($interfaces as $interface) {
+            $status = $interface['disabled'] === 'true' ? 'Disabled' : ($interface['running'] === 'true' ? 'Running' : 'Down');
+            $body .= '<tr><td><strong>' . $escape($interface['name']) . '</strong></td><td>' . $escape($interface['type']) .
+                '</td><td>' . $escape($status) . '</td><td>' . $escape($interface['mac_address'] !== '' ? $interface['mac_address'] : '—') . '</td></tr>';
+        }
+        if ($interfaces === []) $body .= '<tr><td colspan="4">Tidak ada interface yang dikembalikan router.</td></tr>';
+        $body .= '</tbody></table></div></section>';
+        $body .= '<p class="muted">Data dibaca langsung dari RouterOS saat halaman dibuka. Tekan Perbarui data untuk mengambil snapshot terbaru.</p>';
+        $page('Monitoring MikroTik', $body);
         exit;
     }
 
