@@ -187,10 +187,21 @@ final class BillingService
     {
         $value = $this->money($amount);
         if ($agentId < 1 || $actorId < 1 || (float) $value <= 0) throw new RuntimeException('Pembayaran tidak valid.');
-        $query = $this->db->prepare("INSERT INTO payments (agent_id, amount, received_at, reference, note, status, created_by)
-            VALUES (:agent, :amount, UTC_TIMESTAMP(), :reference, :note, 'confirmed', :actor)");
-        $query->execute(['agent' => $agentId, 'amount' => $value, 'reference' => $reference ?: null, 'note' => $note ?: null, 'actor' => $actorId]);
-        return (int) $this->db->lastInsertId();
+        $this->db->beginTransaction();
+        try {
+            $agent = $this->db->prepare("SELECT id FROM agents WHERE id = :id AND status = 'active' AND deleted_at IS NULL FOR UPDATE");
+            $agent->execute(['id' => $agentId]);
+            if ($agent->fetchColumn() === false) throw new RuntimeException('Mitra aktif tidak ditemukan.');
+            $query = $this->db->prepare("INSERT INTO payments (agent_id, amount, received_at, reference, note, status, created_by)
+                VALUES (:agent, :amount, UTC_TIMESTAMP(), :reference, :note, 'confirmed', :actor)");
+            $query->execute(['agent' => $agentId, 'amount' => $value, 'reference' => $reference ?: null, 'note' => $note ?: null, 'actor' => $actorId]);
+            $paymentId = (int) $this->db->lastInsertId();
+            $this->db->commit();
+            return $paymentId;
+        } catch (Throwable $exception) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $exception;
+        }
     }
 
     public function allocatePayment(int $paymentId, int $invoiceId, string $amount, int $actorId): int
