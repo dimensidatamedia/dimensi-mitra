@@ -211,3 +211,5 @@ pre{max-width:100%;overflow:auto;padding:14px 16px;border:1px solid #e3e9f2;bord
  .voucher-result th,.voucher-result td{white-space:normal!important}
 }
 @media(max-width:640px){.invoice-summary>.panel{padding:15px}.voucher-result>.top{flex-direction:column}}
+
+.status-lunas{border-color:#cce9db;background:#eff9f3;color:#20734f}.status-jatuh-tempo{border-color:#f0cbd0;background:#fff2f3;color:#a62d3e}
