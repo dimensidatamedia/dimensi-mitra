@@ -187,3 +187,27 @@ pre{max-width:100%;overflow:auto;padding:14px 16px;border:1px solid #e3e9f2;bord
 .status-badge+.status-badge{margin-left:4px}
 .panel>h2 .status-badge{margin-left:3px}
 @media(max-width:560px){.status-badge{min-height:21px;padding:3px 6px;font-size:8px}}
+
+
+/* Router, voucher and billing workflow refinements */
+.invoice-summary{margin:0 0 18px}
+.invoice-summary>.panel{margin:0;padding:18px 20px}
+.invoice-summary .metric{margin-top:7px;font-size:clamp(23px,2.6vw,30px);overflow-wrap:anywhere}
+.invoice-summary p{margin:5px 0 0;font-size:11px}
+.voucher-result{border-color:#bfe5d1;background:#fbfffc}
+.voucher-result>.top{align-items:flex-start}
+.voucher-result h2{margin-bottom:3px}
+.voucher-result .table-scroll{margin-top:8px}
+.voucher-result code{display:inline-block;padding:5px 8px;border:1px solid #e5eaf1;border-radius:6px;background:#f7f9fc;color:#263751;font-size:12px;font-weight:700;letter-spacing:.04em}
+.voucher-result-actions{justify-content:flex-end;margin-top:12px}
+@media print{
+ body{background:#fff!important}
+ .sidebar,.app-topbar,.content-area>.top,.content-area>section:not(.voucher-result),.voucher-result-actions{display:none!important}
+ .app-frame,.app-main,.content-area{display:block!important;width:100%!important;margin:0!important;padding:0!important}
+ .voucher-result{border:0!important;box-shadow:none!important;padding:0!important}
+ .voucher-result .top p{color:#333!important}
+ .voucher-result .table-scroll{overflow:visible!important}
+ .voucher-result table{min-width:0!important}
+ .voucher-result th,.voucher-result td{white-space:normal!important}
+}
+@media(max-width:640px){.invoice-summary>.panel{padding:15px}.voucher-result>.top{flex-direction:column}}
