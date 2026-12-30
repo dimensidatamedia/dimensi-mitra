@@ -154,10 +154,54 @@ try {
         $body .= '<section class="panel"><h2>Daftar akun</h2><div style="overflow-x:auto"><table><thead><tr><th>Nama</th><th>Email</th><th>Role</th><th>Kode Mitra</th><th>Status</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             if (!$canUsers && $row['agent_id'] === null) continue;
-            $body .= '<tr><td>' . $escape($row['name']) . '</td><td>' . $escape($row['email']) . '</td><td>' . $escape($row['roles']) . '</td><td>' . $escape($row['agent_code'] ?? '-') . '</td><td>' . $escape($row['status']) . '</td></tr>';
+            $statusCell = $escape($row['status']);
+            $isAgent = $row['agent_id'] !== null;
+            $canChange = $isAgent
+                ? $gate->allows((int) $user['id'], 'agents.update')
+                : $gate->allows((int) $user['id'], 'users.suspend');
+            if ($canChange && (int) $row['id'] !== (int) $user['id']) {
+                $nextStatus = $row['status'] === 'active' ? 'suspended' : 'active';
+                $statusCell .= '<form method="post" action="/accounts/status" style="margin-top:6px">' .
+                    '<input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '">' .
+                    '<input type="hidden" name="user_id" value="' . $escape($row['id']) . '">' .
+                    '<input type="hidden" name="status" value="' . $escape($nextStatus) . '">' .
+                    '<button class="secondary" type="submit">' . ($nextStatus === 'active' ? 'Aktifkan' : 'Nonaktifkan') . '</button></form>';
+            }
+            $body .= '<tr><td>' . $escape($row['name']) . '</td><td>' . $escape($row['email']) . '</td><td>' . $escape($row['roles']) . '</td><td>' . $escape($row['agent_code'] ?? '-') . '</td><td>' . $statusCell . '</td></tr>';
         }
         $body .= '</tbody></table></div></section>';
         $page('Manajemen akun', $body);
+        exit;
+    }
+
+    if ($method === 'POST' && $path === '/accounts/status') {
+        $actor = AuthGuard::requireAuthenticated();
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+        $targetId = filter_var($_POST['user_id'] ?? null, FILTER_VALIDATE_INT);
+        $newStatus = (string) ($_POST['status'] ?? '');
+        if (!$targetId || (int) $targetId === (int) $actor['id']) {
+            throw new RuntimeException('Target akun tidak valid.');
+        }
+        $targetQuery = $db->prepare(
+            'SELECT a.id AS agent_id FROM users u LEFT JOIN agents a ON a.user_id = u.id AND a.deleted_at IS NULL WHERE u.id = :id AND u.deleted_at IS NULL'
+        );
+        $targetQuery->execute(['id' => $targetId]);
+        $target = $targetQuery->fetch(PDO::FETCH_ASSOC);
+        if (!is_array($target)) {
+            throw new RuntimeException('Akun tidak ditemukan.');
+        }
+        if ($target['agent_id'] !== null) {
+            AuthGuard::requirePermission($gate, 'agents.update');
+        } else {
+            AuthGuard::requirePermission($gate, 'users.suspend');
+        }
+        $users->setStatus((int) $targetId, $newStatus);
+        $audit->record((int) $actor['id'], 'account.status_changed', 'account', (string) $targetId, ['status' => $newStatus]);
+        $_SESSION['_flash'] = 'Status akun berhasil diperbarui.';
+        header('Location: /accounts', true, 303);
         exit;
     }
 
