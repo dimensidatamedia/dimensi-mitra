@@ -397,7 +397,7 @@ try {
 
     if ($method === 'GET' && $path === '/packages') {
         $actor = AuthGuard::requirePermission($gate, 'packages.manage');
-        $packages = new \App\Packages\\PackageManagementService($db);
+        $packages = new \App\Packages\PackageManagementService($db);
         $rows = $packages->list();
         $mappings = $packages->listMappings();
         $routers = $db->query("SELECT id, code, name FROM routers WHERE status = 'active' AND deleted_at IS NULL ORDER BY name")->fetchAll(PDO::FETCH_ASSOC);
@@ -457,7 +457,7 @@ try {
             http_response_code(419);
             throw new RuntimeException('Token keamanan tidak valid.');
         }
-        $packages = new \App\Packages\\PackageManagementService($db);
+        $packages = new \App\Packages\PackageManagementService($db);
         if ($path === '/packages/map') {
             $routerId = filter_var($_POST['router_id'] ?? null, FILTER_VALIDATE_INT);
             $packageId = filter_var($_POST['package_id'] ?? null, FILTER_VALIDATE_INT);
