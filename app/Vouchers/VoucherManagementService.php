@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace App\\Vouchers;
+namespace App\Vouchers;
 
-use App\\Routers\\RouterManagementService;
-use App\\Routers\\RouterOsApiClient;
+use App\Routers\RouterManagementService;
+use App\Routers\RouterOsApiClient;
 use PDO;
 use PDOException;
 use RuntimeException;
