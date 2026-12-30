@@ -86,7 +86,7 @@ try {
         $safeTitle = $escape($title);
         $currentUser = AuthGuard::user();
         echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f5f7fb"><title>' . $safeTitle . ' · ' . $name . '</title>';
-        echo '<link rel="stylesheet" href="/assets/app.css?v=4"></head><body>';
+        echo '<link rel="stylesheet" href="/assets/app.css?v=5"></head><body>';
         if ($currentUser === null) {
             echo '<main class="shell shell-auth"><div class="auth-brand"><span class="brand-mark">DM</span><span>' . $name . '</span></div>' . $body . '</main>';
         } else {
@@ -373,12 +373,12 @@ try {
                 '<div class="grid"><div><label>Kode router</label><input name="code" maxlength="40" pattern="[A-Za-z0-9_-]{3,40}" required></div>' .
                 '<div><label>Nama router</label><input name="name" maxlength="120" required></div>' .
                 '' .
-                '<div><label>Alamat host/IP</label><input name="address" placeholder="remote.dimensi.net" required></div>' .
-                '<div><label>Port API eksternal</label><input type="number" name="port" min="1" max="65535" value="8728" required></div>' .
-                '<div><label>Mode API</label><select name="tls"><option value="0">API tanpa TLS</option><option value="1">API TLS (port 8729)</option></select></div>' .
-                '<div><label>Username API</label><input name="username" maxlength="128" required></div>' .
-                '<div><label>Password API</label><input type="password" name="password" maxlength="1024" autocomplete="new-password" required></div></div>' .
-                '<p class="muted">Contoh: remote.dimensi.net port 2101 untuk RB750Gr3 (diteruskan ke API 8728), atau port 8728 untuk CHR. Kredensial disimpan terenkripsi. Batasi akses API melalui firewall/VPN.</p><button type="submit">Simpan router</button></form></section>';
+                '<div><label for="router-address">Alamat endpoint</label><input id="router-address" name="address" placeholder="remote.dimensi.net" autocomplete="off" required></div>' .
+                '<div><label for="router-port">Port endpoint</label><input id="router-port" type="number" name="port" min="1" max="65535" value="2101" required></div>' .
+                '<input type="hidden" name="tls" value="0">' .
+                '<div><label for="router-username">Username API</label><input id="router-username" name="username" maxlength="128" autocomplete="username" required></div>' .
+                '<div><label for="router-password">Password API</label><input id="router-password" type="password" name="password" maxlength="1024" autocomplete="new-password" required></div></div>' .
+                '<p class="muted">Isi endpoint seperti remote.dimensi.net dan port 2101. Versi RouterOS akan dideteksi otomatis saat tes koneksi; kredensial disimpan terenkripsi.</p><button type="submit">Simpan router</button></form></section>';
         }
 
         $body .= '<section class="panel"><h2>Daftar router</h2><div class="table-scroll"><table><thead><tr><th>Kode / Nama</th><th>Endpoint API</th><th>Versi</th><th>Mitra</th><th>Status</th>' . ($isAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
@@ -503,17 +503,15 @@ try {
         ));
         $body .= '<section class="panel"><div class="top"><div><h2>Interface</h2><p>' .
             $escape($runningCount) . ' aktif dari ' . $escape(count($interfaces)) . ' interface terdeteksi.</p></div></div>' .
-            '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Tipe</th><th>Status</th><th>MAC Address</th><th>RX kumulatif</th><th>TX kumulatif</th></tr></thead><tbody>';
+            '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Tipe</th><th>Status</th><th>MAC Address</th></tr></thead><tbody>';
         foreach ($interfaces as $interface) {
             $status = $interface['disabled'] === 'true' ? 'Disabled' : ($interface['running'] === 'true' ? 'Running' : 'Down');
             $body .= '<tr><td><strong>' . $escape($interface['name']) . '</strong></td><td>' . $escape($interface['type']) .
-                '</td><td>' . $escape($status) . '</td><td>' . $escape($interface['mac_address'] !== '' ? $interface['mac_address'] : '—') .
-                '</td><td>' . $escape($interface['rx_byte'] !== '' ? $bytes($interface['rx_byte']) : '—') .
-                '</td><td>' . $escape($interface['tx_byte'] !== '' ? $bytes($interface['tx_byte']) : '—') . '</td></tr>';
+                '</td><td>' . $statusBadge($status) . '</td><td>' . $escape($interface['mac_address'] !== '' ? $interface['mac_address'] : '—') . '</td></tr>';
         }
-        if ($interfaces === []) $body .= '<tr><td colspan="6">Tidak ada interface yang dikembalikan router.</td></tr>';
+        if ($interfaces === []) $body .= '<tr><td colspan="4">Tidak ada interface yang dikembalikan router.</td></tr>';
         $body .= '</tbody></table></div></section>';
-        $body .= '<p class="muted">Data dibaca langsung dari RouterOS dan diperbarui otomatis setiap 30 detik. RX/TX menampilkan total byte jika RouterOS menyediakannya.</p>';
+        $body .= '<p class="muted">Data dibaca langsung dari RouterOS dan diperbarui otomatis setiap 30 detik.</p>';
         $page('Monitoring MikroTik', $body);
         exit;
     }
@@ -686,6 +684,14 @@ try {
         $newCredentials = $_SESSION['_voucher_batch'] ?? [];
         unset($_SESSION['_voucher_batch']);
         $body = '<div class="top"><div><h1>Generator Voucher</h1><p>Buat voucher pada router yang sudah memiliki pemetaan profil paket.</p></div></div>' . $flashHtml;
+        if ($newCredentials !== []) {
+            $body .= '<section class="panel voucher-result"><div class="top"><div><h2>Voucher berhasil dibuat</h2><p>Salin atau cetak kredensial sekarang. Password hanya ditampilkan pada halaman hasil ini.</p></div><span class="status-badge status-success">' . count($newCredentials) . ' BERHASIL</span></div>' .
+                '<div class="table-scroll"><table><thead><tr><th>Username</th><th>Password</th><th>Status</th></tr></thead><tbody>';
+            foreach ($newCredentials as $credential) {
+                $body .= '<tr><td><strong>' . $escape($credential['username'] ?? '') . '</strong></td><td><code>' . $escape($credential['password'] ?? '') . '</code></td><td>' . $statusBadge((string) ($credential['status'] ?? 'active')) . '</td></tr>';
+            }
+            $body .= '</tbody></table></div><div class="actions voucher-result-actions"><button type="button" class="secondary" onclick="window.print()">Cetak daftar voucher</button></div></section>';
+        }
         $body .= '<section class="panel"><h2>Buat voucher</h2>';
         if ($mappings !== []) {
             $body .= '<form method="post" action="/vouchers">' . $csrf() .
@@ -778,7 +784,22 @@ try {
         $isBillingAdmin = $gate->allows((int) $actor['id'], 'invoices.manage');
         $canManagePayments = $gate->allows((int) $actor['id'], 'payments.manage');
         $invoices = $billing->listInvoicesForUser((int) $actor['id'], 150);
+        $outstandingTotal = 0.0;
+        $overdueCount = 0;
+        $openCount = 0;
+        foreach ($invoices as $invoiceSummary) {
+            $balance = (float) $invoiceSummary['balance_amount'];
+            if ($invoiceSummary['status'] === 'void' || $balance <= 0) continue;
+            $outstandingTotal += $balance;
+            $openCount++;
+            if ($invoiceSummary['due_at'] < gmdate('Y-m-d')) $overdueCount++;
+        }
         $body = '<div class="top"><div><h1>Invoice & Pembayaran</h1><p>Tagihan Mitra dihitung dari HPP penjualan yang sudah tercatat.</p></div></div>' . $flashHtml;
+        $body .= '<section class="grid invoice-summary">' .
+            '<div class="panel"><div class="muted">Invoice aktif</div><div class="metric">' . $escape($openCount) . '</div><p>Belum lunas dari 150 data terbaru</p></div>' .
+            '<div class="panel"><div class="muted">Perlu perhatian</div><div class="metric">' . $escape($overdueCount) . '</div><p>Invoice melewati jatuh tempo</p></div>' .
+            '<div class="panel"><div class="muted">Sisa tagihan</div><div class="metric">Rp ' . $escape(number_format($outstandingTotal, 0, ',', '.')) . '</div><p>Akumulasi invoice aktif yang ditampilkan</p></div>' .
+            '</section>';
 
         if ($isBillingAdmin) {
             $body .= '<section class="panel"><h2>Terbitkan invoice</h2><form method="post" action="/invoices/issue">' . $csrf() .
@@ -795,7 +816,7 @@ try {
         $body .= '<section class="panel"><h2>Daftar invoice</h2><div class="table-scroll"><table><thead><tr><th>Nomor</th><th>Mitra</th><th>Periode</th><th>Total HPP</th><th>Dibayar</th><th>Sisa</th><th>Jatuh tempo</th><th>Status</th>' . ($isBillingAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
         foreach ($invoices as $invoice) {
             $overdue = $invoice['status'] !== 'void' && (float) $invoice['balance_amount'] > 0 && $invoice['due_at'] < gmdate('Y-m-d');
-            $status = $invoice['status_display'] === 'paid' ? 'LUNAS' : ($overdue ? 'JATUH TEMPO' : strtoupper($invoice['status_display']));
+            $status = $invoice['status_display'] === 'paid' ? 'paid' : ($overdue ? 'overdue' : (string) $invoice['status_display']);
             $body .= '<tr><td><strong>' . $escape($invoice['invoice_number']) . '</strong></td><td>' . $escape($invoice['agent_code'] . ' — ' . $invoice['agent_name']) .
                 '</td><td>' . $escape($invoice['period_start'] . ' s/d ' . $invoice['period_end']) . '</td><td>Rp ' . $escape(number_format((float) $invoice['total_amount'], 0, ',', '.')) .
                 '</td><td>Rp ' . $escape(number_format((float) $invoice['paid_amount'], 0, ',', '.')) . '</td><td>Rp ' . $escape(number_format((float) $invoice['balance_amount'], 0, ',', '.')) .
@@ -840,7 +861,7 @@ try {
                 $body .= '<tr><td>#' . $escape($payment['id']) . '</td><td>' . $escape($payment['agent_code'] . ' — ' . $payment['agent_name']) .
                     '</td><td>Rp ' . $escape(number_format((float) $payment['amount'], 0, ',', '.')) . '</td><td>Rp ' .
                     $escape(number_format((float) $payment['unallocated_amount'], 0, ',', '.')) . '</td><td>' . $escape($payment['reference'] ?? '—') .
-                    '</td><td>' . $escape($payment['received_at']) . '</td><td>' . $escape(strtoupper($payment['status'])) . '</td><td>' .
+                    '</td><td>' . $escape($payment['received_at']) . '</td><td>' . $statusBadge((string) $payment['status']) . '</td><td>' .
                     ((float) $payment['unallocated_amount'] > 0 && $payment['status'] === 'confirmed'
                         ? '<form method="post" action="/payments/reverse">' . $csrf() . '<input type="hidden" name="payment_id" value="' . $escape($payment['id']) . '">' .
                             '<input name="amount" inputmode="decimal" pattern="[0-9]+(\\.[0-9]{1,2})?" value="' . $escape(number_format((float) $payment['unallocated_amount'], 2, '.', '')) . '" required>' .
