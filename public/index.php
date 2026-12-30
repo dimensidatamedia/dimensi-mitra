@@ -379,6 +379,9 @@ try {
         $actor = AuthGuard::requirePermission($gate, 'packages.manage');
         $packages = new \App\Packages\\PackageManagementService($db);
         $rows = $packages->list();
+        $mappings = $packages->listMappings();
+        $routers = $db->query("SELECT id, code, name FROM routers WHERE status = 'active' AND deleted_at IS NULL ORDER BY name")->fetchAll(PDO::FETCH_ASSOC);
+        $activePackages = array_values(array_filter($rows, static fn (array $item): bool => $item['status'] === 'active'));
         $body = '<div class="top"><div><h1>Paket Hotspot</h1><p>Master paket dan harga komersial DIMENSI MITRA.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
         $body .= '<section class="panel"><h2>Tambah paket</h2><form method="post" action="/packages">' . $csrf() .
             '<div class="grid"><div><label>Kode paket</label><input name="code" maxlength="40" pattern="[A-Za-z0-9_-]{3,40}" required></div>' .
@@ -387,7 +390,7 @@ try {
             '<div><label>Batas kuota (byte, 0 = tanpa batas)</label><input type="number" name="data_limit_bytes" min="0" step="1" value="0" required></div>' .
             '<div><label>HPP (Rp)</label><input type="number" name="hpp_price" min="0" step="0.01" required></div>' .
             '<div><label>Harga jual (Rp)</label><input type="number" name="sell_price" min="0" step="0.01" required></div></div>' .
-            '<p class="muted">Harga jual wajib sama dengan atau lebih tinggi dari HPP. Profil MikroTik dipetakan per router pada tahap berikutnya.</p><button type="submit">Simpan paket</button></form></section>';
+            '<p class="muted">Harga jual wajib sama dengan atau lebih tinggi dari HPP. Nama profil MikroTik dipetakan per router pada bagian bawah halaman.</p><button type="submit">Simpan paket</button></form></section>';
         $body .= '<section class="panel"><h2>Daftar paket</h2><div style="overflow-x:auto"><table><thead><tr><th>Kode / Nama</th><th>Masa aktif</th><th>Kuota</th><th>HPP</th><th>Harga jual</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             $body .= '<tr><td><strong>' . $escape($row['code']) . '</strong><br>' . $escape($row['name']) . '</td>' .
@@ -400,18 +403,56 @@ try {
         }
         if ($rows === []) $body .= '<tr><td colspan="7">Belum ada paket.</td></tr>';
         $body .= '</tbody></table></div></section>';
+        $body .= '<section class="panel"><h2>Pemetaan profil MikroTik</h2><p class="muted">Pilih paket DIMENSI MITRA dan nama profil Hotspot yang sudah tersedia pada router. Tahap ini hanya menyimpan pemetaan di database; belum mengubah konfigurasi router.</p>';
+        if ($routers !== [] && $activePackages !== []) {
+            $body .= '<form method="post" action="/packages/map">' . $csrf() . '<div class="grid"><div><label>Router</label><select name="router_id" required><option value="">Pilih router</option>';
+            foreach ($routers as $router) {
+                $body .= '<option value="' . $escape($router['id']) . '">' . $escape($router['code'] . ' — ' . $router['name']) . '</option>';
+            }
+            $body .= '</select></div><div><label>Paket</label><select name="package_id" required><option value="">Pilih paket</option>';
+            foreach ($activePackages as $package) {
+                $body .= '<option value="' . $escape($package['id']) . '">' . $escape($package['code'] . ' — ' . $package['name']) . '</option>';
+            }
+            $body .= '</select></div><div><label>Nama profil di MikroTik</label><input name="router_profile_name" maxlength="120" required placeholder="contoh: 10M-1H"></div></div><p><button type="submit">Simpan pemetaan</button></p></form>';
+        } else {
+            $body .= '<p class="muted">Tambahkan router aktif dan paket aktif terlebih dahulu.</p>';
+        }
+        $body .= '<div style="overflow-x:auto"><table><thead><tr><th>Router</th><th>Paket DIMENSI MITRA</th><th>Profil MikroTik</th><th>Aksi</th></tr></thead><tbody>';
+        foreach ($mappings as $mapping) {
+            $body .= '<tr><td>' . $escape($mapping['router_code'] . ' — ' . $mapping['router_name']) . '</td><td>' .
+                $escape($mapping['package_code'] . ' — ' . $mapping['package_name']) . '</td><td>' .
+                $escape($mapping['router_profile_name']) . '</td><td><form method="post" action="/packages/unmap">' . $csrf() .
+                '<input type="hidden" name="mapping_id" value="' . $escape($mapping['id']) . '">' .
+                '<button class="secondary" type="submit">Hapus pemetaan</button></form></td></tr>';
+        }
+        if ($mappings === []) $body .= '<tr><td colspan="4">Belum ada pemetaan profil.</td></tr>';
+        $body .= '</tbody></table></div></section>';
         $page('Paket Hotspot', $body);
         exit;
     }
 
-    if ($method === 'POST' && in_array($path, ['/packages', '/packages/status'], true)) {
+    if ($method === 'POST' && in_array($path, ['/packages', '/packages/status', '/packages/map', '/packages/unmap'], true)) {
         $actor = AuthGuard::requirePermission($gate, 'packages.manage');
         if (!CsrfToken::validate($_POST['_token'] ?? null)) {
             http_response_code(419);
             throw new RuntimeException('Token keamanan tidak valid.');
         }
         $packages = new \App\Packages\\PackageManagementService($db);
-        if ($path === '/packages') {
+        if ($path === '/packages/map') {
+            $routerId = filter_var($_POST['router_id'] ?? null, FILTER_VALIDATE_INT);
+            $packageId = filter_var($_POST['package_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$routerId || !$packageId) throw new RuntimeException('Router atau paket tidak valid.');
+            $profileName = (string) ($_POST['router_profile_name'] ?? '');
+            $packages->mapProfile((int) $routerId, (int) $packageId, $profileName);
+            $audit->record((int) $actor['id'], 'package.router_profile_mapped', 'router', (string) $routerId, ['package_id' => (int) $packageId, 'profile_name' => trim($profileName)]);
+            $_SESSION['_flash'] = 'Pemetaan profil MikroTik berhasil disimpan.';
+        } elseif ($path === '/packages/unmap') {
+            $mappingId = filter_var($_POST['mapping_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$mappingId) throw new RuntimeException('Pemetaan tidak valid.');
+            $packages->unmapProfile((int) $mappingId);
+            $audit->record((int) $actor['id'], 'package.router_profile_unmapped', 'router_profile_mapping', (string) $mappingId);
+            $_SESSION['_flash'] = 'Pemetaan profil berhasil dihapus.';
+        } elseif ($path === '/packages') {
             $packageId = $packages->create([
                 'code' => $_POST['code'] ?? '',
                 'name' => $_POST['name'] ?? '',
