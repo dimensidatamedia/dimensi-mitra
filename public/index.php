@@ -14,9 +14,7 @@ use App\Users\UserManagementService;
 use App\Packages\PackageManagementService;
 use App\Routers\RouterManagementService;
 use App\Vouchers\VoucherManagementService;
-use App\Packages\PackageManagementService;
-use App\Routers\RouterManagementService;
-use App\Vouchers\VoucherManagementService;
+use App\Sales\FirstLoginSaleService;
 
 try {
     $app = require dirname(__DIR__) . '/bootstrap/app.php';
@@ -145,6 +143,9 @@ try {
         }
         if ($gate->allows((int) $user['id'], 'vouchers.manage')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Voucher Hotspot</h2><p>Buat akun voucher pada router sesuai pemetaan profil paket.</p></div><a class="button" href="/vouchers">Generator voucher</a></div></section>';
+        }
+        if ($gate->allows((int) $user['id'], 'sales.view')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Penjualan</h2><p>Riwayat voucher yang pertama kali digunakan.</p></div><a class="button" href="/sales">Lihat penjualan</a></div></section>';
         }
         if ($gate->allows((int) $user['id'], 'vouchers.manage')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Voucher Hotspot</h2><p>Buat akun voucher pada router sesuai pemetaan profil paket.</p></div><a class="button" href="/vouchers">Generator voucher</a></div></section>';
@@ -615,6 +616,37 @@ try {
         ]);
         $_SESSION['_flash'] = count($result['created']) . ' voucher berhasil dibuat. ' . count($result['errors']) . ' perlu pemeriksaan.';
         header('Location: /vouchers', true, 303);
+        exit;
+    }
+
+    if ($method === 'GET' && $path === '/sales') {
+        $actor = AuthGuard::requirePermission($gate, 'sales.view');
+        $salesService = new FirstLoginSaleService($db);
+        $rows = $salesService->listRecentForUser((int) $actor['id'], 100);
+        $totalHpp = 0.0;
+        $totalSell = 0.0;
+        $totalMargin = 0.0;
+        foreach ($rows as $row) {
+            if ($row['status'] !== 'completed') continue;
+            $totalHpp += (float) $row['hpp_price'];
+            $totalSell += (float) $row['sell_price'];
+            $totalMargin += (float) $row['margin_amount'];
+        }
+        $body = '<div class="top"><div><h1>Riwayat Penjualan</h1><p>Penjualan dicatat saat sinkronisasi mendeteksi penggunaan pertama voucher.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body .= '<section class="panel"><div class="grid"><div><div class="muted">Total HPP (100 terbaru)</div><div class="metric">Rp ' . $escape(number_format($totalHpp, 0, ',', '.')) . '</div></div><div><div class="muted">Total penjualan</div><div class="metric">Rp ' . $escape(number_format($totalSell, 0, ',', '.')) . '</div></div><div><div class="muted">Margin</div><div class="metric">Rp ' . $escape(number_format($totalMargin, 0, ',', '.')) . '</div></div></div></section>';
+        $body .= '<section class="panel"><div style="overflow-x:auto"><table><thead><tr><th>Waktu terdeteksi</th><th>Voucher</th><th>Router</th><th>Paket</th><th>Mitra</th><th>HPP</th><th>Harga jual</th><th>Margin</th></tr></thead><tbody>';
+        foreach ($rows as $row) {
+            $body .= '<tr><td>' . $escape($row['sold_at']) . '</td><td><strong>' . $escape($row['username_snapshot']) .
+                '</strong></td><td>' . $escape($row['router_code'] . ' — ' . $row['router_name']) .
+                '</td><td>' . $escape($row['package_code_snapshot'] . ' — ' . $row['package_name_snapshot']) .
+                '</td><td>' . $escape($row['agent_code'] ?? '—') .
+                '</td><td>Rp ' . $escape(number_format((float) $row['hpp_price'], 0, ',', '.')) .
+                '</td><td>Rp ' . $escape(number_format((float) $row['sell_price'], 0, ',', '.')) .
+                '</td><td>Rp ' . $escape(number_format((float) $row['margin_amount'], 0, ',', '.')) . '</td></tr>';
+        }
+        if ($rows === []) $body .= '<tr><td colspan="8">Belum ada penjualan yang terdeteksi.</td></tr>';
+        $body .= '</tbody></table></div><p class="muted">Menampilkan maksimal 100 transaksi terbaru. Waktu penjualan adalah waktu pertama kali terdeteksi oleh proses sinkronisasi.</p></section>';
+        $page('Riwayat Penjualan', $body);
         exit;
     }
 
