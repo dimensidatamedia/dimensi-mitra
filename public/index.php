@@ -377,7 +377,7 @@ try {
 
     if ($method === 'GET' && $path === '/packages') {
         $actor = AuthGuard::requirePermission($gate, 'packages.manage');
-        $packages = new \\App\\Packages\\PackageManagementService($db);
+        $packages = new \App\Packages\\PackageManagementService($db);
         $rows = $packages->list();
         $body = '<div class="top"><div><h1>Paket Hotspot</h1><p>Master paket dan harga komersial DIMENSI MITRA.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
         $body .= '<section class="panel"><h2>Tambah paket</h2><form method="post" action="/packages">' . $csrf() .
@@ -410,7 +410,7 @@ try {
             http_response_code(419);
             throw new RuntimeException('Token keamanan tidak valid.');
         }
-        $packages = new \\App\\Packages\\PackageManagementService($db);
+        $packages = new \App\Packages\\PackageManagementService($db);
         if ($path === '/packages') {
             $packageId = $packages->create([
                 'code' => $_POST['code'] ?? '',
