@@ -67,6 +67,10 @@ final class RouterOsApiClient
             }
             $identityRecord = $this->findSentence($identityReply, '!re') ?? [];
 
+            // RouterBOARD details are optional: CHR and some virtual devices may not expose them.
+            $boardReply = $this->talk(['/system/routerboard/print']);
+            $boardRecord = $this->findSentence($boardReply, '!re') ?? [];
+
             $interfaceReply = $this->talk(['/interface/print']);
             if ($this->findSentence($interfaceReply, '!done') === null) {
                 throw new RuntimeException($this->trapMessage($interfaceReply) ?? 'Gagal membaca interface MikroTik.');
@@ -98,6 +102,7 @@ final class RouterOsApiClient
 
             return [
                 'identity' => (string) ($identityRecord['name'] ?? 'MikroTik'),
+                'serial_number' => (string) ($boardRecord['serial-number'] ?? ''),
                 'resource' => $safeResource,
                 'interfaces' => $interfaces,
             ];
