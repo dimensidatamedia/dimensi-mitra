@@ -75,6 +75,9 @@ $assert($invalidPeriodRejected, 'invalid billing date must be rejected');
 
 $moneyMethod = new ReflectionMethod(BillingService::class, 'money');
 $assert($moneyMethod->invoke($billing, '000123456789.09') === '123456789.09', 'billing amount normalization is exact');
+$assert($moneyMethod->invoke($billing, '0.09') === '0.09', 'single-digit cents retain their leading zero');
+$assert($moneyMethod->invoke($billing, '1.5') === '1.50', 'single decimal digit is normalized as tenths');
+$assert($moneyMethod->invoke($billing, '12.05') === '12.05', 'zero in the tens-of-cents position is preserved');
 $assert($moneyMethod->invoke($billing, '999999999999.99') === '999999999999.99', 'maximum DECIMAL billing amount remains exact');
 $invalidMoneyRejected = false;
 try {
