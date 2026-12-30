@@ -27,6 +27,14 @@ The feature branch contains the PHP application foundation, authentication basel
 3. Install dependencies with `composer install`.
 4. Point the web server document root to `public/`.
 5. Ensure `storage/logs` is writable by PHP-FPM.
+6. Run `composer lint` and `composer test` before opening a deployment request.
+
+## Router API
+
+- Register only private VPN IP addresses for routers.
+- Port `8728` is plain RouterOS API and must remain reachable only through the VPN.
+- Port `8729` requires a trusted TLS certificate. Configure `ROUTER_API_CA_FILE` and, when needed, `ROUTER_API_TLS_PEER_NAME`.
+- Back up `APP_KEY` securely. Router API credentials encrypted with this key cannot be decrypted if the key is lost or changed.
 
 Do not commit `.env`, credentials, router API secrets, VPN keys, database dumps, or production customer data.
 
