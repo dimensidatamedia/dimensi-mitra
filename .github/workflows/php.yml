@@ -92,6 +92,7 @@ jobs:
           - config/database.php
           - public/index.php
           - tests/run.php
+          - tests/billing-integration.php
     name: PHP lint (${{ matrix.file }})
     steps:
       - name: Checkout
