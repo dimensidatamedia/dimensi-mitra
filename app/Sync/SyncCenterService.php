@@ -19,7 +19,7 @@ final class SyncCenterService
     ) {
     }
 
-    public function enqueueRouterSync(int $actorId): int
+    public function enqueueRouterSync(?int $actorId): int
     {
         $this->db->beginTransaction();
         try {
