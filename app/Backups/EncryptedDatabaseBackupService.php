@@ -22,7 +22,7 @@ final class EncryptedDatabaseBackupService
         if (strlen($this->encryptionSecret) < 32) {
             throw new RuntimeException('BACKUP_ENCRYPTION_KEY must contain at least 32 characters.');
         }
-        if (!preg_match('/^[A-Za-z0-9_]+$/', (string) ($this->database['database'] ?? ''))) {
+        if (!preg_match('/^[A-Za-z0-9_-]+$/D', (string) ($this->database['database'] ?? ''))) {
             throw new RuntimeException('Invalid database name.');
         }
         $root = realpath(dirname(__DIR__, 2));
