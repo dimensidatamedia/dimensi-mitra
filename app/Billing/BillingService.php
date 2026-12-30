@@ -64,10 +64,11 @@ final class BillingService
         $query->execute($params);
         $rows = $query->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as &$row) {
-            $row['paid_amount'] = number_format((float) $row['paid_amount'], 2, '.', '');
-            $row['balance_amount'] = number_format(max(0, (float) $row['total_amount'] - (float) $row['paid_amount']), 2, '.', '');
+            $row['paid_amount'] = $this->money((string) $row['paid_amount']);
+            $balanceCents = max(0, $this->toCents((string) $row['total_amount']) - $this->toCents($row['paid_amount']));
+            $row['balance_amount'] = $this->fromCents($balanceCents);
             $row['status_display'] = $row['status'] === 'void' ? 'void' :
-                ((float) $row['balance_amount'] <= 0 ? 'paid' : ((float) $row['paid_amount'] > 0 ? 'partial' : 'issued'));
+                ($balanceCents === 0 ? 'paid' : ($this->compareMoney($row['paid_amount'], '0.00') > 0 ? 'partial' : 'issued'));
         }
         unset($row);
         return $rows;
@@ -188,7 +189,7 @@ final class BillingService
     public function recordPayment(int $agentId, string $amount, ?string $reference, ?string $note, int $actorId): int
     {
         $value = $this->money($amount);
-        if ($agentId < 1 || $actorId < 1 || (float) $value <= 0) throw new RuntimeException('Pembayaran tidak valid.');
+        if ($agentId < 1 || $actorId < 1 || $this->compareMoney($value, '0.00') <= 0) throw new RuntimeException('Pembayaran tidak valid.');
         $this->db->beginTransaction();
         try {
             $agent = $this->db->prepare("SELECT id FROM agents WHERE id = :id AND status = 'active' AND deleted_at IS NULL FOR UPDATE");
@@ -209,7 +210,7 @@ final class BillingService
     public function allocatePayment(int $paymentId, int $invoiceId, string $amount, int $actorId): int
     {
         $value = $this->money($amount);
-        if ($paymentId < 1 || $invoiceId < 1 || $actorId < 1 || (float) $value <= 0) throw new RuntimeException('Alokasi pembayaran tidak valid.');
+        if ($paymentId < 1 || $invoiceId < 1 || $actorId < 1 || $this->compareMoney($value, '0.00') <= 0) throw new RuntimeException('Alokasi pembayaran tidak valid.');
         $this->db->beginTransaction();
         try {
             $paymentQuery = $this->db->prepare("SELECT * FROM payments WHERE id = :id AND status = 'confirmed' FOR UPDATE");
@@ -259,7 +260,7 @@ final class BillingService
     public function reverseAllocation(int $allocationId, string $amount, string $reason, int $actorId): void
     {
         $value = $this->money($amount);
-        if ($allocationId < 1 || $actorId < 1 || trim($reason) === '' || (float) $value <= 0) throw new RuntimeException('Data pembalikan alokasi tidak valid.');
+        if ($allocationId < 1 || $actorId < 1 || trim($reason) === '' || $this->compareMoney($value, '0.00') <= 0) throw new RuntimeException('Data pembalikan alokasi tidak valid.');
         $this->db->beginTransaction();
         try {
             $query = $this->db->prepare('SELECT pa.*, i.id AS invoice_id, p.id AS locked_payment_id
@@ -272,7 +273,8 @@ final class BillingService
             if (!$allocation) throw new RuntimeException('Alokasi tidak ditemukan.');
             $used = $this->db->prepare('SELECT CAST(COALESCE(SUM(amount), 0) AS DECIMAL(14,2)) FROM payment_allocation_reversals WHERE allocation_id = :id');
             $used->execute(['id' => $allocationId]);
-            $remaining = number_format((float) $allocation['amount'] - (float) $used->fetchColumn(), 2, '.', '');
+            $remainingCents = $this->toCents((string) $allocation['amount']) - $this->toCents((string) $used->fetchColumn());
+            $remaining = $this->fromCents(max(0, $remainingCents));
             if ($this->compareMoney($value, $remaining) > 0) throw new RuntimeException('Pembalikan melebihi nilai alokasi tersisa.');
             $insert = $this->db->prepare('INSERT INTO payment_allocation_reversals (allocation_id, amount, reason, created_by) VALUES (:id, :amount, :reason, :actor)');
             $insert->execute(['id' => $allocationId, 'amount' => $value, 'reason' => mb_substr($reason, 0, 500), 'actor' => $actorId]);
@@ -299,7 +301,7 @@ final class BillingService
                  FROM payment_allocations pa WHERE pa.invoice_id = :invoice_id1"
             );
             $allocated->execute(['invoice_id1' => $invoiceId, 'invoice_id2' => $invoiceId]);
-            if ((float) $allocated->fetchColumn() > 0) throw new RuntimeException('Balikkan seluruh alokasi pembayaran sebelum membatalkan invoice.');
+            if ($this->compareMoney((string) $allocated->fetchColumn(), '0.00') > 0) throw new RuntimeException('Balikkan seluruh alokasi pembayaran sebelum membatalkan invoice.');
             $release = $this->db->prepare('UPDATE invoice_sale_claims SET released_at = UTC_TIMESTAMP(), release_reason = :reason WHERE invoice_id = :id AND released_at IS NULL');
             $release->execute(['reason' => mb_substr($reason, 0, 500), 'id' => $invoiceId]);
             $update = $this->db->prepare("UPDATE invoices SET status = 'void', voided_at = UTC_TIMESTAMP(), void_reason = :reason WHERE id = :id");
@@ -326,7 +328,7 @@ final class BillingService
         $query->execute(['id' => $invoiceId]);
         $row = $query->fetch(PDO::FETCH_ASSOC);
         if (!$row) return;
-        $status = (float) $row['balance'] <= 0 ? 'paid' : ((float) $row['paid'] > 0 ? 'partial' : 'issued');
+        $status = $this->compareMoney((string) $row['balance'], '0.00') <= 0 ? 'paid' : ($this->compareMoney((string) $row['paid'], '0.00') > 0 ? 'partial' : 'issued');
         $update = $this->db->prepare("UPDATE invoices SET status = :status WHERE id = :id AND status <> 'void'");
         $update->execute(['status' => $status, 'id' => $invoiceId]);
     }
@@ -334,7 +336,7 @@ final class BillingService
     public function reversePayment(int $paymentId, string $amount, string $reason, int $actorId): void
     {
         $value = $this->money($amount);
-        if ($paymentId < 1 || $actorId < 1 || trim($reason) === '' || (float) $value <= 0) {
+        if ($paymentId < 1 || $actorId < 1 || trim($reason) === '' || $this->compareMoney($value, '0.00') <= 0) {
             throw new RuntimeException('Data pembalikan pembayaran tidak valid.');
         }
         $this->db->beginTransaction();
@@ -382,6 +384,11 @@ final class BillingService
         $whole = ltrim($whole, '0');
         $whole = $whole === '' ? '0' : $whole;
         return ((int) $whole * 100) + (int) str_pad(substr($fraction, 0, 2), 2, '0');
+    }
+
+    private function fromCents(int $cents): string
+    {
+        return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0');
     }
 
     private function money(string $amount): string
