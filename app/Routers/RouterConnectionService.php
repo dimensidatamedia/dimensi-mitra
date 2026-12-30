@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Routers;
+
+use PDO;
+use Throwable;
+
+final class RouterConnectionService
+{
+    public function __construct(
+        private readonly PDO $db,
+        private readonly RouterManagementService $routers
+    ) {
+    }
+
+    public function test(int $routerId): array
+    {
+        try {
+            $credentials = $this->routers->connectionCredentials($routerId);
+            $client = new RouterOsApiClient(
+                $credentials['address'],
+                $credentials['port'],
+                $credentials['tls'],
+                5
+            );
+            $details = $client->connect($credentials['username'], $credentials['password']);
+
+            $statement = $this->db->prepare(
+                'UPDATE routers SET last_connected_at = UTC_TIMESTAMP(), last_connection_error = NULL
+                 WHERE id = :id'
+            );
+            $statement->execute(['id' => $routerId]);
+
+            return ['success' => true, 'details' => $details];
+        } catch (Throwable $exception) {
+            $safeMessage = mb_substr($exception->getMessage(), 0, 500);
+            $statement = $this->db->prepare(
+                'UPDATE routers SET last_connection_error = :error WHERE id = :id'
+            );
+            $statement->execute(['error' => $safeMessage, 'id' => $routerId]);
+
+            return ['success' => false, 'message' => $safeMessage];
+        }
+    }
+}
