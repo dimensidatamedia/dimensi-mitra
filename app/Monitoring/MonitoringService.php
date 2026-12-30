@@ -63,6 +63,18 @@ final class MonitoringService
             'backup_file' => $backup['backup_file'] ?? null,
         ];
 
+        $save = $this->db->prepare(
+            'INSERT INTO monitoring_checks (check_key, status, details_json, checked_at)
+             VALUES (:key, :status, :details, UTC_TIMESTAMP())'
+        );
+        foreach ($checks as $check) {
+            $save->execute([
+                'key' => $check['key'],
+                'status' => $check['status'],
+                'details' => json_encode($check, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+            ]);
+        }
+
         return [
             'checked_at' => gmdate('Y-m-d H:i:s'),
             'overall' => in_array('critical', array_column($checks, 'status'), true) ? 'critical' :
