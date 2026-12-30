@@ -217,7 +217,7 @@ try {
         $type = (string) ($_POST['type'] ?? '');
         if ($type === 'mitra') {
             AuthGuard::requirePermission($gate, 'agents.create');
-            $users->createMitra(
+            $createdUserId = $users->createMitra(
                 (string) ($_POST['name'] ?? ''),
                 (string) ($_POST['email'] ?? ''),
                 (string) ($_POST['password'] ?? ''),
@@ -228,7 +228,7 @@ try {
         } elseif ($type === 'superadmin') {
             AuthGuard::requirePermission($gate, 'users.create');
             AuthGuard::requirePermission($gate, 'access.roles.manage');
-            $users->createSuperadmin(
+            $createdUserId = $users->createSuperadmin(
                 (string) ($_POST['name'] ?? ''),
                 (string) ($_POST['email'] ?? ''),
                 (string) ($_POST['password'] ?? ''),
@@ -237,7 +237,7 @@ try {
         } else {
             throw new RuntimeException('Jenis akun tidak valid.');
         }
-        $audit->record((int) $actor['id'], 'account.created', 'account', (string) $db->lastInsertId(), ['type' => $type]);
+        $audit->record((int) $actor['id'], 'account.created', 'user', (string) $createdUserId, ['type' => $type]);
         $_SESSION['_flash'] = 'Akun berhasil dibuat.';
         header('Location: /accounts', true, 303);
         exit;
