@@ -249,7 +249,11 @@ final class BillingService
         if ($allocationId < 1 || $actorId < 1 || trim($reason) === '' || (float) $value <= 0) throw new RuntimeException('Data pembalikan alokasi tidak valid.');
         $this->db->beginTransaction();
         try {
-            $query = $this->db->prepare('SELECT pa.*, i.id AS invoice_id FROM payment_allocations pa JOIN invoices i ON i.id = pa.invoice_id WHERE pa.id = :id FOR UPDATE');
+            $query = $this->db->prepare('SELECT pa.*, i.id AS invoice_id, p.id AS locked_payment_id
+                FROM payment_allocations pa
+                JOIN invoices i ON i.id = pa.invoice_id
+                JOIN payments p ON p.id = pa.payment_id
+                WHERE pa.id = :id FOR UPDATE');
             $query->execute(['id' => $allocationId]);
             $allocation = $query->fetch(PDO::FETCH_ASSOC);
             if (!$allocation) throw new RuntimeException('Alokasi tidak ditemukan.');
@@ -278,10 +282,10 @@ final class BillingService
             if (!$invoice || $invoice['status'] === 'void') throw new RuntimeException('Invoice tidak ditemukan atau sudah dibatalkan.');
             $allocated = $this->db->prepare(
                 "SELECT CAST(COALESCE(SUM(pa.amount), 0) - COALESCE((SELECT SUM(ar.amount) FROM payment_allocation_reversals ar
-                    JOIN payment_allocations pa2 ON pa2.id = ar.allocation_id WHERE pa2.invoice_id = :id), 0) AS DECIMAL(14,2))
-                 FROM payment_allocations pa WHERE pa.invoice_id = :id"
+                    JOIN payment_allocations pa2 ON pa2.id = ar.allocation_id WHERE pa2.invoice_id = :invoice_id), 0) AS DECIMAL(14,2))
+                 FROM payment_allocations pa WHERE pa.invoice_id = :invoice_id"
             );
-            $allocated->execute(['id' => $invoiceId]);
+            $allocated->execute(['invoice_id' => $invoiceId]);
             if ((float) $allocated->fetchColumn() > 0) throw new RuntimeException('Balikkan seluruh alokasi pembayaran sebelum membatalkan invoice.');
             $release = $this->db->prepare('UPDATE invoice_sale_claims SET released_at = UTC_TIMESTAMP(), release_reason = :reason WHERE invoice_id = :id AND released_at IS NULL');
             $release->execute(['reason' => mb_substr($reason, 0, 500), 'id' => $invoiceId]);
@@ -341,6 +345,12 @@ final class BillingService
             }
             $insert = $this->db->prepare('INSERT INTO payment_reversals (payment_id, amount, reason, created_by) VALUES (:id, :amount, :reason, :actor)');
             $insert->execute(['id' => $paymentId, 'amount' => $value, 'reason' => mb_substr($reason, 0, 500), 'actor' => $actorId]);
+            $reversedQuery = $this->db->prepare('SELECT CAST(COALESCE(SUM(amount), 0) AS DECIMAL(14,2)) FROM payment_reversals WHERE payment_id = :id');
+            $reversedQuery->execute(['id' => $paymentId]);
+            if ($this->compareMoney((string) $reversedQuery->fetchColumn(), (string) $payment['amount']) === 0) {
+                $statusUpdate = $this->db->prepare("UPDATE payments SET status = 'reversed' WHERE id = :id");
+                $statusUpdate->execute(['id' => $paymentId]);
+            }
             $this->db->commit();
         } catch (Throwable $exception) {
             if ($this->db->inTransaction()) $this->db->rollBack();
