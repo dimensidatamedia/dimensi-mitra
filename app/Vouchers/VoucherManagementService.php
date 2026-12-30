@@ -55,6 +55,9 @@ final class VoucherManagementService
 
         $credentials = $this->routers->connectionCredentials($routerId);
         $client = new RouterOsApiClient($credentials['address'], $credentials['port'], $credentials['tls'], 8);
+        if (!$client->hasHotspotProfile($credentials['username'], $credentials['password'], (string) $mapping['router_profile_name'])) {
+            throw new RuntimeException('Profil Hotspot yang dipetakan tidak ditemukan pada router. Periksa nama profil di MikroTik.');
+        }
         $created = [];
         $errors = [];
 
