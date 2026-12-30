@@ -18,6 +18,7 @@ use App\Sales\FirstLoginSaleService;
 use App\Sales\FirstLoginSaleSyncService;
 use App\Routers\RouterConnectionService;
 use App\Sync\SyncCenterService;
+use App\Sync\SyncAnomalyService;
 use App\Billing\BillingService;
 use App\Reports\PublishedReportService;
 use App\Printing\PrintManagementService;
