@@ -18,6 +18,7 @@ use App\Sales\FirstLoginSaleService;
 use App\Sales\FirstLoginSaleSyncService;
 use App\Routers\RouterConnectionService;
 use App\Sync\SyncCenterService;
+use App\Billing\BillingService;
 
 try {
     $app = require dirname(__DIR__) . '/bootstrap/app.php';
@@ -152,6 +153,9 @@ try {
         }
         if ($gate->allows((int) $user['id'], 'sync.run')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Sync Center</h2><p>Pantau sinkronisasi router dan pencatatan penjualan.</p></div><a class="button" href="/sync">Buka Sync Center</a></div></section>';
+        }
+        if ($gate->allows((int) $user['id'], 'invoices.view')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Invoice & Pembayaran</h2><p>Tagihan HPP Mitra dan pencatatan pembayaran.</p></div><a class="button" href="/invoices">Buka billing</a></div></section>';
         }
         $page('Dashboard', $body);
         exit;
@@ -651,6 +655,144 @@ try {
         $body .= '</tbody></table></div><p class="muted">Menampilkan maksimal 100 transaksi terbaru. Waktu penjualan adalah waktu pertama kali terdeteksi oleh proses sinkronisasi.</p></section>';
         $page('Riwayat Penjualan', $body);
         exit;
+    }
+
+    if ($method === 'GET' && $path === '/invoices') {
+        $actor = AuthGuard::requirePermission($gate, 'invoices.view');
+        $billing = new BillingService($db);
+        $isBillingAdmin = $gate->allows((int) $actor['id'], 'invoices.manage');
+        $canManagePayments = $gate->allows((int) $actor['id'], 'payments.manage');
+        $invoices = $billing->listInvoicesForUser((int) $actor['id'], 150);
+        $body = '<div class="top"><div><h1>Invoice & Pembayaran</h1><p>Tagihan Mitra dihitung dari HPP penjualan yang sudah tercatat.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+
+        if ($isBillingAdmin) {
+            $body .= '<section class="panel"><h2>Terbitkan invoice</h2><form method="post" action="/invoices/issue">' . $csrf() .
+                '<div class="grid"><div><label>Mitra</label><select name="agent_id" required><option value="">Pilih Mitra</option>';
+            foreach ($billing->listAgents() as $agent) {
+                $body .= '<option value="' . $escape($agent['id']) . '">' . $escape($agent['code'] . ' — ' . $agent['display_name']) . '</option>';
+            }
+            $body .= '</select></div><div><label>Tanggal acuan periode</label><input type="date" name="period_date" value="' . $escape(gmdate('Y-m-d')) . '" required></div>' .
+                '<div><label>Periode</label><select name="period_type"><option value="ten_day">Per 10 hari (1–10 / 11–20 / 21–akhir bulan)</option><option value="monthly">Bulanan</option></select></div>' .
+                '<div><label>Jatuh tempo (hari)</label><input type="number" name="due_days" min="0" max="90" value="7" required></div></div>' .
+                '<p class="muted">Invoice hanya mengambil penjualan selesai yang belum pernah diklaim invoice aktif. Nilai tagihan menggunakan HPP, bukan harga jual pelanggan.</p><button type="submit">Terbitkan invoice</button></form></section>';
+        }
+
+        $body .= '<section class="panel"><h2>Daftar invoice</h2><div style="overflow-x:auto"><table><thead><tr><th>Nomor</th><th>Mitra</th><th>Periode</th><th>Total HPP</th><th>Dibayar</th><th>Sisa</th><th>Jatuh tempo</th><th>Status</th>' . ($isBillingAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
+        foreach ($invoices as $invoice) {
+            $overdue = $invoice['status'] !== 'void' && (float) $invoice['balance_amount'] > 0 && $invoice['due_at'] < gmdate('Y-m-d');
+            $status = $invoice['status_display'] === 'paid' ? 'LUNAS' : ($overdue ? 'JATUH TEMPO' : strtoupper($invoice['status_display']));
+            $body .= '<tr><td><strong>' . $escape($invoice['invoice_number']) . '</strong></td><td>' . $escape($invoice['agent_code'] . ' — ' . $invoice['agent_name']) .
+                '</td><td>' . $escape($invoice['period_start'] . ' s/d ' . $invoice['period_end']) . '</td><td>Rp ' . $escape(number_format((float) $invoice['total_amount'], 0, ',', '.')) .
+                '</td><td>Rp ' . $escape(number_format((float) $invoice['paid_amount'], 0, ',', '.')) . '</td><td>Rp ' . $escape(number_format((float) $invoice['balance_amount'], 0, ',', '.')) .
+                '</td><td>' . $escape($invoice['due_at']) . '</td><td>' . $escape($status) . '</td>';
+            if ($isBillingAdmin) {
+                $body .= '<td>' . ($invoice['status'] !== 'void' && (float) $invoice['paid_amount'] <= 0
+                    ? '<form method="post" action="/invoices/void">' . $csrf() . '<input type="hidden" name="invoice_id" value="' . $escape($invoice['id']) . '">' .
+                        '<input name="reason" maxlength="500" placeholder="Alasan pembatalan" required><button class="secondary" type="submit">Void</button></form>'
+                    : '—') . '</td>';
+            }
+            $body .= '</tr>';
+        }
+        if ($invoices === []) $body .= '<tr><td colspan="' . ($isBillingAdmin ? '9' : '8') . '">Belum ada invoice.</td></tr>';
+        $body .= '</tbody></table></div><p class="muted">Invoice dan item yang dibatalkan tetap tersimpan sebagai arsip. Status jatuh tempo dihitung dari tanggal jatuh tempo dan sisa tagihan.</p></section>';
+
+        if ($canManagePayments) {
+            $payments = $billing->listPayments(100);
+            $allocations = $billing->listAllocations(100);
+            $body .= '<section class="panel"><h2>Catat pembayaran</h2><form method="post" action="/payments">' . $csrf() .
+                '<div class="grid"><div><label>Mitra</label><select name="agent_id" required><option value="">Pilih Mitra</option>';
+            foreach ($billing->listAgents() as $agent) {
+                $body .= '<option value="' . $escape($agent['id']) . '">' . $escape($agent['code'] . ' — ' . $agent['display_name']) . '</option>';
+            }
+            $body .= '</select></div><div><label>Nominal diterima (Rp)</label><input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" required></div>' .
+                '<div><label>Referensi transfer</label><input name="reference" maxlength="120"></div><div><label>Catatan</label><input name="note" maxlength="500"></div></div><p><button type="submit">Simpan pembayaran</button></p></form></section>';
+
+            $body .= '<section class="panel"><h2>Alokasikan pembayaran</h2><form method="post" action="/payments/allocate">' . $csrf() .
+                '<div class="grid"><div><label>Pembayaran</label><select name="payment_id" required><option value="">Pilih pembayaran</option>';
+            foreach ($payments as $payment) {
+                if ((float) $payment['unallocated_amount'] <= 0 || $payment['status'] !== 'confirmed') continue;
+                $body .= '<option value="' . $escape($payment['id']) . '">#' . $escape($payment['id']) . ' · ' . $escape($payment['agent_code']) . ' · sisa Rp ' . $escape(number_format((float) $payment['unallocated_amount'], 0, ',', '.')) . '</option>';
+            }
+            $body .= '</select></div><div><label>Invoice</label><select name="invoice_id" required><option value="">Pilih invoice</option>';
+            foreach ($invoices as $invoice) {
+                if ($invoice['status'] === 'void' || (float) $invoice['balance_amount'] <= 0) continue;
+                $body .= '<option value="' . $escape($invoice['id']) . '">' . $escape($invoice['invoice_number'] . ' · ' . $invoice['agent_code'] . ' · sisa Rp ' . number_format((float) $invoice['balance_amount'], 0, ',', '.')) . '</option>';
+            }
+            $body .= '</select></div><div><label>Nominal alokasi (Rp)</label><input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" required></div></div><p><button type="submit">Alokasikan</button></p></form></section>';
+
+            $body .= '<section class="panel"><h2>Riwayat pembayaran</h2><div style="overflow-x:auto"><table><thead><tr><th>ID</th><th>Mitra</th><th>Nominal</th><th>Belum dialokasikan</th><th>Referensi</th><th>Diterima</th><th>Status</th></tr></thead><tbody>';
+            foreach ($payments as $payment) {
+                $body .= '<tr><td>#' . $escape($payment['id']) . '</td><td>' . $escape($payment['agent_code'] . ' — ' . $payment['agent_name']) .
+                    '</td><td>Rp ' . $escape(number_format((float) $payment['amount'], 0, ',', '.')) . '</td><td>Rp ' .
+                    $escape(number_format((float) $payment['unallocated_amount'], 0, ',', '.')) . '</td><td>' . $escape($payment['reference'] ?? '—') .
+                    '</td><td>' . $escape($payment['received_at']) . '</td><td>' . $escape(strtoupper($payment['status'])) . '</td></tr>';
+            }
+            if ($payments === []) $body .= '<tr><td colspan="7">Belum ada pembayaran.</td></tr>';
+            $body .= '</tbody></table></div></section>';
+
+            $body .= '<section class="panel"><h2>Pembalikan alokasi</h2><p class="muted">Pembalikan dicatat sebagai baris reversal, tidak menghapus alokasi awal. Void invoice mensyaratkan seluruh alokasi bersih dibalik lebih dahulu.</p>';
+            foreach ($allocations as $allocation) {
+                $remaining = max(0, (float) $allocation['amount'] - (float) $allocation['reversed_amount']);
+                if ($remaining <= 0) continue;
+                $body .= '<form method="post" action="/payments/reverse-allocation" style="padding:10px 0;border-top:1px solid #edf0f5">' . $csrf() .
+                    '<input type="hidden" name="allocation_id" value="' . $escape($allocation['id']) . '"><strong>Alokasi #' . $escape($allocation['id']) .
+                    '</strong> · ' . $escape($allocation['invoice_number']) . ' · sisa Rp ' . $escape(number_format($remaining, 0, ',', '.')) .
+                    '<div class="grid"><div><label>Nominal pembalikan</label><input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value="' . $escape(number_format($remaining, 2, '.', '')) . '" required></div>' .
+                    '<div><label>Alasan</label><input name="reason" maxlength="500" required></div></div><button class="secondary" type="submit">Balikkan alokasi</button></form>';
+            }
+            if ($allocations === []) $body .= '<p class="muted">Belum ada alokasi pembayaran.</p>';
+            $body .= '</section>';
+        }
+        $page('Invoice & Pembayaran', $body);
+        exit;
+    }
+
+    if ($method === 'POST' && $path === '/invoices/issue') {
+        $actor = AuthGuard::requirePermission($gate, 'invoices.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) { http_response_code(419); throw new RuntimeException('Token keamanan tidak valid.'); }
+        $billing = new BillingService($db);
+        $invoiceId = $billing->issueInvoice((int) ($_POST['agent_id'] ?? 0), (string) ($_POST['period_date'] ?? ''), (string) ($_POST['period_type'] ?? ''), (int) $actor['id'], (int) ($_POST['due_days'] ?? 7));
+        $audit->record((int) $actor['id'], 'invoice.issued', 'invoice', (string) $invoiceId);
+        $_SESSION['_flash'] = 'Invoice berhasil diterbitkan.';
+        header('Location: /invoices', true, 303); exit;
+    }
+
+    if ($method === 'POST' && $path === '/invoices/void') {
+        $actor = AuthGuard::requirePermission($gate, 'invoices.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) { http_response_code(419); throw new RuntimeException('Token keamanan tidak valid.'); }
+        $invoiceId = (int) ($_POST['invoice_id'] ?? 0);
+        (new BillingService($db))->voidInvoice($invoiceId, (string) ($_POST['reason'] ?? ''), (int) $actor['id']);
+        $audit->record((int) $actor['id'], 'invoice.voided', 'invoice', (string) $invoiceId);
+        $_SESSION['_flash'] = 'Invoice dibatalkan; riwayat tetap tersimpan dan klaim penjualan dilepas.';
+        header('Location: /invoices', true, 303); exit;
+    }
+
+    if ($method === 'POST' && $path === '/payments') {
+        $actor = AuthGuard::requirePermission($gate, 'payments.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) { http_response_code(419); throw new RuntimeException('Token keamanan tidak valid.'); }
+        $paymentId = (new BillingService($db))->recordPayment((int) ($_POST['agent_id'] ?? 0), (string) ($_POST['amount'] ?? ''), (string) ($_POST['reference'] ?? ''), (string) ($_POST['note'] ?? ''), (int) $actor['id']);
+        $audit->record((int) $actor['id'], 'payment.recorded', 'payment', (string) $paymentId);
+        $_SESSION['_flash'] = 'Pembayaran berhasil dicatat. Lanjutkan dengan alokasi ke invoice.';
+        header('Location: /invoices', true, 303); exit;
+    }
+
+    if ($method === 'POST' && $path === '/payments/allocate') {
+        $actor = AuthGuard::requirePermission($gate, 'payments.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) { http_response_code(419); throw new RuntimeException('Token keamanan tidak valid.'); }
+        $allocationId = (new BillingService($db))->allocatePayment((int) ($_POST['payment_id'] ?? 0), (int) ($_POST['invoice_id'] ?? 0), (string) ($_POST['amount'] ?? ''), (int) $actor['id']);
+        $audit->record((int) $actor['id'], 'payment.allocated', 'payment_allocation', (string) $allocationId);
+        $_SESSION['_flash'] = 'Pembayaran berhasil dialokasikan.';
+        header('Location: /invoices', true, 303); exit;
+    }
+
+    if ($method === 'POST' && $path === '/payments/reverse-allocation') {
+        $actor = AuthGuard::requirePermission($gate, 'payments.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) { http_response_code(419); throw new RuntimeException('Token keamanan tidak valid.'); }
+        $allocationId = (int) ($_POST['allocation_id'] ?? 0);
+        (new BillingService($db))->reverseAllocation($allocationId, (string) ($_POST['amount'] ?? ''), (string) ($_POST['reason'] ?? ''), (int) $actor['id']);
+        $audit->record((int) $actor['id'], 'payment.allocation_reversed', 'payment_allocation', (string) $allocationId);
+        $_SESSION['_flash'] = 'Alokasi pembayaran berhasil dibalik.';
+        header('Location: /invoices', true, 303); exit;
     }
 
     if ($method === 'POST' && $path === '/sync/run') {
