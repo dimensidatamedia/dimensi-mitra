@@ -88,6 +88,49 @@ final class RouterOsApiClient
         }
     }
 
+    /**
+     * Returns DIMENSI MITRA vouchers that have accumulated usage on this router.
+     * RouterOS user counters are used as the sync observation; SQL enforces one sale per voucher.
+     */
+    public function listUsedDimensiVoucherUsers(string $apiUsername, string $apiPassword): array
+    {
+        $this->openSocket();
+        try {
+            $this->authenticateFromCredentials($apiUsername, $apiPassword);
+            $result = $this->talk(['/ip/hotspot/user/print', '?comment~dimensi-mitra']);
+            if ($this->findSentence($result, '!done') === null) {
+                throw new RuntimeException($this->trapMessage($result) ?? 'Gagal membaca statistik voucher Hotspot.');
+            }
+
+            $users = [];
+            foreach ($result as $sentence) {
+                if (($sentence['!type'] ?? null) !== '!re') continue;
+                $username = (string) ($sentence['name'] ?? '');
+                $comment = (string) ($sentence['comment'] ?? '');
+                if ($username === '' || !str_starts_with($comment, 'dimensi-mitra|')) continue;
+                if (($sentence['disabled'] ?? 'false') === 'true') continue;
+
+                $uptime = (string) ($sentence['uptime'] ?? '0s');
+                $uptimeRemainder = preg_replace('/[0:smhdw]/i', '', $uptime) ?? $uptime;
+                $hasUptime = trim($uptimeRemainder) !== '';
+                $bytesIn = (int) ($sentence['bytes-in'] ?? 0);
+                $bytesOut = (int) ($sentence['bytes-out'] ?? 0);
+                if (!$hasUptime && $bytesIn < 1 && $bytesOut < 1) continue;
+
+                $users[] = [
+                    'username' => $username,
+                    'comment' => $comment,
+                    'uptime' => $uptime,
+                    'bytes_in' => $bytesIn,
+                    'bytes_out' => $bytesOut,
+                ];
+            }
+            return $users;
+        } finally {
+            $this->close();
+        }
+    }
+
     public function hasHotspotProfile(string $apiUsername, string $apiPassword, string $profileName): bool
     {
         if ($profileName === '') return false;
