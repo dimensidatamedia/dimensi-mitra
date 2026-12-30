@@ -251,7 +251,7 @@ try {
             throw new RuntimeException('Permission denied.');
         }
 
-        $routerService = new \\App\\Routers\\RouterManagementService($db);
+        $routerService = new \App\Routers\RouterManagementService($db);
         if ($isAdmin) {
             $rows = $routerService->list();
         } else {
@@ -319,7 +319,7 @@ try {
             throw new RuntimeException('Token keamanan tidak valid.');
         }
 
-        $routerService = new \\App\\Routers\\RouterManagementService($db);
+        $routerService = new \App\Routers\RouterManagementService($db);
         if ($path === '/routers') {
             $routerId = $routerService->create([
                 'code' => $_POST['code'] ?? '',
@@ -336,7 +336,7 @@ try {
         } elseif ($path === '/routers/test') {
             $routerId = filter_var($_POST['router_id'] ?? null, FILTER_VALIDATE_INT);
             if (!$routerId) throw new RuntimeException('Router tidak valid.');
-            $connection = (new \\App\\Routers\\RouterConnectionService($db, $routerService))->test((int) $routerId);
+            $connection = (new \App\Routers\RouterConnectionService($db, $routerService))->test((int) $routerId);
             if ($connection['success']) {
                 $details = $connection['details'];
                 $version = $details['version'] ?? 'versi tidak diketahui';
