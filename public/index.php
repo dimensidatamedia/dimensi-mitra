@@ -74,6 +74,12 @@ try {
     $users = new UserManagementService($db);
 
     $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+    $statusBadge = static function (string $status) use ($escape): string {
+        $normalized = strtolower(trim($status));
+        $slug = preg_replace('/[^a-z0-9]+/', '-', $normalized) ?: 'unknown';
+        $label = strtoupper(str_replace(['_', '-'], ' ', trim($status)));
+        return '<span class="status-badge status-' . $slug . '">' . $escape($label) . '</span>';
+    };
     $page = static function (string $title, string $body) use ($app, $escape, $gate, $path): void {
         header('Content-Type: text/html; charset=utf-8');
         $name = $escape($app['config']['app']['name']);
@@ -257,7 +263,7 @@ try {
         $body .= '<section class="panel"><h2>Daftar akun</h2><div class="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Role</th><th>Kode Mitra</th><th>Status</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             if (!$canUsers && $row['agent_id'] === null) continue;
-            $statusCell = $escape($row['status']);
+            $statusCell = $statusBadge((string) $row['status']);
             $isAgent = $row['agent_id'] !== null;
             $canChange = $isAgent
                 ? $gate->allows((int) $user['id'], 'agents.update')
@@ -379,7 +385,7 @@ try {
         foreach ($rows as $row) {
             $body .= '<tr><td><strong>' . $escape($row['code']) . '</strong><br>' . $escape($row['name']) . '</td><td>' .
                 $escape($row['vpn_address']) . ':' . $escape($row['api_port'] ?? '-') . '</td><td>' . $escape($row['routeros_version']) .
-                '</td><td>' . $escape($row['agent_name'] ?? '-') . '</td><td>' . $escape($row['status']) .
+                '</td><td>' . $escape($row['agent_name'] ?? '-') . '</td><td>' . $statusBadge((string) $row['status']) .
                 (!empty($row['last_connected_at']) ? '<br><span class="muted">Terhubung: ' . $escape($row['last_connected_at']) . '</span>' : '') . '</td>';
             if ($isAdmin) {
                 $body .= '<td><a class="button secondary inline-action mb-8" href="/routers/monitor?router_id=' . $escape($row['id']) . '">Monitoring</a>' .
@@ -593,7 +599,7 @@ try {
             $body .= '<tr><td><strong>' . $escape($row['code']) . '</strong><br>' . $escape($row['name']) . '</td>' .
                 '<td>' . $escape($row['validity_seconds']) . ' dtk</td><td>' . $escape($row['data_limit_bytes']) . ' byte</td>' .
                 '<td>Rp ' . $escape(number_format((float) $row['hpp_price'], 0, ',', '.')) . '</td>' .
-                '<td>Rp ' . $escape(number_format((float) $row['sell_price'], 0, ',', '.')) . '</td><td>' . $escape($row['status']) . '</td><td>' .
+                '<td>Rp ' . $escape(number_format((float) $row['sell_price'], 0, ',', '.')) . '</td><td>' . $statusBadge((string) $row['status']) . '</td><td>' .
                 '<form method="post" action="/packages/status">' . $csrf() . '<input type="hidden" name="package_id" value="' . $escape($row['id']) . '">' .
                 '<input type="hidden" name="status" value="' . ($row['status'] === 'active' ? 'inactive' : 'active') . '">' .
                 '<button class="secondary" type="submit">' . ($row['status'] === 'active' ? 'Nonaktifkan' : 'Aktifkan') . '</button></form></td></tr>';
@@ -700,7 +706,7 @@ try {
         foreach ($rows as $row) {
             $body .= '<tr><td><strong>' . $escape($row['username']) . '</strong></td><td>' . $escape($row['router_code'] . ' — ' . $row['router_name']) .
                 '</td><td>' . $escape($row['package_code_snapshot'] . ' / ' . $row['router_profile_name']) . '</td><td>' .
-                $escape($row['agent_code'] ?? 'Belum ditugaskan') . '</td><td>' . $escape(strtoupper((string) $row['status'])) .
+                $escape($row['agent_code'] ?? 'Belum ditugaskan') . '</td><td>' . $statusBadge((string) $row['status']) .
                 ($row['last_error'] ? '<div class="muted">' . $escape($row['last_error']) . '</div>' : '') .
                 '</td><td>' . $escape($row['created_at']) . '</td></tr>';
         }
@@ -793,7 +799,7 @@ try {
             $body .= '<tr><td><strong>' . $escape($invoice['invoice_number']) . '</strong></td><td>' . $escape($invoice['agent_code'] . ' — ' . $invoice['agent_name']) .
                 '</td><td>' . $escape($invoice['period_start'] . ' s/d ' . $invoice['period_end']) . '</td><td>Rp ' . $escape(number_format((float) $invoice['total_amount'], 0, ',', '.')) .
                 '</td><td>Rp ' . $escape(number_format((float) $invoice['paid_amount'], 0, ',', '.')) . '</td><td>Rp ' . $escape(number_format((float) $invoice['balance_amount'], 0, ',', '.')) .
-                '</td><td>' . $escape($invoice['due_at']) . '</td><td>' . $escape($status) . '</td>';
+                '</td><td>' . $escape($invoice['due_at']) . '</td><td>' . $statusBadge($status) . '</td>';
             if ($isBillingAdmin) {
                 $body .= '<td>' . ($invoice['status'] !== 'void' && (float) $invoice['paid_amount'] <= 0
                     ? '<form method="post" action="/invoices/void">' . $csrf() . '<input type="hidden" name="invoice_id" value="' . $escape($invoice['id']) . '">' .
@@ -1040,9 +1046,9 @@ try {
         AuthGuard::requirePermission($gate, 'monitoring.view');
         $snapshot = (new MonitoringService($db))->snapshot();
         $body = '<div class="top"><div><h1>Monitoring</h1><p>Status operasional aplikasi · diperiksa ' . $escape($snapshot['checked_at']) . ' UTC</p></div></div>' . $flashHtml;
-        $body .= '<section class="panel"><h2>Status keseluruhan: ' . $escape(strtoupper($snapshot['overall'])) . '</h2><div class="grid">';
+        $body .= '<section class="panel"><h2>Status keseluruhan: ' . $statusBadge((string) $snapshot['overall']) . '</h2><div class="grid">';
         foreach ($snapshot['checks'] as $check) {
-            $body .= '<div class="panel"><div class="muted">' . $escape(strtoupper(str_replace('_', ' ', $check['key']))) . '</div><strong>' . $escape(strtoupper($check['status'])) . '</strong><p>' . $escape($check['message']) . '</p>';
+            $body .= '<div class="panel"><div class="muted">' . $escape(strtoupper(str_replace('_', ' ', $check['key']))) . '</div><strong>' . $statusBadge((string) $check['status']) . '</strong><p>' . $escape($check['message']) . '</p>';
             if (!empty($check['last_success'])) $body .= '<div class="muted">Sinkronisasi terakhir berhasil: ' . $escape($check['last_success']) . '</div>';
             if (!empty($check['last_backup_at'])) $body .= '<div class="muted">Backup terakhir: ' . $escape($check['last_backup_at']) . '</div>';
             $body .= '</div>';
@@ -1050,7 +1056,7 @@ try {
         $body .= '</div></section><section class="panel"><h2>Riwayat pemeriksaan</h2>';
         $history = $db->query('SELECT check_key, status, checked_at FROM monitoring_checks ORDER BY id DESC LIMIT 40')->fetchAll(PDO::FETCH_ASSOC);
         $body .= '<div class="table-scroll"><table><thead><tr><th>Komponen</th><th>Status</th><th>Waktu (UTC)</th></tr></thead><tbody>';
-        foreach ($history as $item) $body .= '<tr><td>' . $escape($item['check_key']) . '</td><td>' . $escape(strtoupper($item['status'])) . '</td><td>' . $escape($item['checked_at']) . '</td></tr>';
+        foreach ($history as $item) $body .= '<tr><td>' . $escape($item['check_key']) . '</td><td>' . $statusBadge((string) $item['status']) . '</td><td>' . $escape($item['checked_at']) . '</td></tr>';
         if ($history === []) $body .= '<tr><td colspan="3">Belum ada data monitoring.</td></tr>';
         $body .= '</tbody></table></div></section>';
         $page('Monitoring', $body);
@@ -1093,7 +1099,7 @@ try {
         $body .= '<section class="panel"><h2>Riwayat backup</h2><div class="table-scroll"><table><thead><tr><th>ID</th><th>Status</th><th>File</th><th>Database</th><th>Ukuran</th><th>SHA-256</th><th>Waktu</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             $size = $row['file_size_bytes'] === null ? '—' : number_format((int) $row['file_size_bytes']) . ' byte';
-            $body .= '<tr><td>' . $escape($row['id']) . '</td><td>' . $escape(strtoupper($row['status'])) . '</td><td>' . $escape($row['backup_file'] ?? '—') . '</td><td>' . $escape($row['database_name']) . '</td><td>' . $escape($size) . '</td><td><code>' . $escape($row['sha256'] ?? '—') . '</code></td><td>' . $escape($row['started_at']) . '</td></tr>';
+            $body .= '<tr><td>' . $escape($row['id']) . '</td><td>' . $statusBadge((string) $row['status']) . '</td><td>' . $escape($row['backup_file'] ?? '—') . '</td><td>' . $escape($row['database_name']) . '</td><td>' . $escape($size) . '</td><td><code>' . $escape($row['sha256'] ?? '—') . '</code></td><td>' . $escape($row['started_at']) . '</td></tr>';
             if (!empty($row['error_message'])) $body .= '<tr><td colspan="7">Kendala: ' . $escape($row['error_message']) . '</td></tr>';
         }
         if ($rows === []) $body .= '<tr><td colspan="7">Belum ada backup.</td></tr>';
@@ -1132,7 +1138,7 @@ try {
                 '</td><td>' . $escape($summary['sales_count'] ?? '—') . '</td><td>Rp ' . $escape(number_format((float) ($summary['hpp_total'] ?? 0), 0, ',', '.')) .
                 '</td><td>Rp ' . $escape(number_format((float) ($summary['sell_total'] ?? 0), 0, ',', '.')) .
                 '</td><td>Rp ' . $escape(number_format((float) ($summary['margin_total'] ?? 0), 0, ',', '.')) .
-                '</td><td>' . $escape($status) . '</td><td>';
+                '</td><td>' . $statusBadge($status) . '</td><td>';
             if ($canPublish && $report['status'] === 'published') {
                 $body .= '<form method="post" action="/reports/withdraw">' . $csrf() .
                     '<input type="hidden" name="report_id" value="' . $escape($report['id']) . '">' .
@@ -1245,7 +1251,7 @@ try {
         $body .= '<p class="muted">Ditemukan ' . $escape($result['total']) . ' catatan · halaman ' . $escape($result['page']) . '</p>';
         foreach ($result['rows'] as $row) {
             $details = json_encode($row['details'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-            $body .= '<article class="detail-card"><div class="top"><div><strong>#' . $escape($row['id']) . ' · ' . $escape($row['username']) . '</strong><div class="muted">' . $escape($row['router_code'] . ' — ' . $row['router_name']) . ' · Voucher SQL #' . $escape($row['voucher_id'] ?? '—') . '</div></div><strong>' . $escape(strtoupper($row['severity'])) . ' · ' . $escape(strtoupper($row['status'])) . '</strong></div>';
+            $body .= '<article class="detail-card"><div class="top"><div><strong>#' . $escape($row['id']) . ' · ' . $escape($row['username']) . '</strong><div class="muted">' . $escape($row['router_code'] . ' — ' . $row['router_name']) . ' · Voucher SQL #' . $escape($row['voucher_id'] ?? '—') . '</div></div><strong>' . $statusBadge((string) $row['severity']) . ' ' . $statusBadge((string) $row['status']) . '</strong></div>';
             $body .= '<p>' . $escape($typeLabels[$row['anomaly_type']] ?? $row['anomaly_type']) . '</p><pre class="code-block">' . $escape($details ?: '{}') . '</pre>';
             $body .= '<div class="muted">Pertama: ' . $escape($row['first_seen_at']) . ' · Terakhir: ' . $escape($row['last_seen_at']) . ' · Kemunculan: ' . $escape($row['occurrences']) . '</div>';
             if ($row['status'] === 'open') {
@@ -1300,9 +1306,9 @@ try {
             $body .= '<p class="muted">Belum ada pekerjaan sinkronisasi.</p>';
         }
         foreach ($jobs as $job) {
-            $body .= '<div class="job-card"><div class="top"><div><strong>Pekerjaan #' . $escape($job['id']) . '</strong><div class="muted">' . $escape($job['created_at']) . ' · ' . $escape($job['requested_by_email'] ?? 'Terjadwal') . '</div></div><strong>' . $escape(strtoupper($job['status'])) . '</strong></div><p>Router selesai: ' . $escape($job['completed_routers']) . ' / ' . $escape($job['total_routers']) . ' · Gagal: ' . $escape($job['failed_routers']) . '</p>';
+            $body .= '<div class="job-card"><div class="top"><div><strong>Pekerjaan #' . $escape($job['id']) . '</strong><div class="muted">' . $escape($job['created_at']) . ' · ' . $escape($job['requested_by_email'] ?? 'Terjadwal') . '</div></div><strong>' . $statusBadge((string) $job['status']) . '</div><p>Router selesai: ' . $escape($job['completed_routers']) . ' / ' . $escape($job['total_routers']) . ' · Gagal: ' . $escape($job['failed_routers']) . '</p>';
             foreach ($job['items'] as $item) {
-                $body .= '<div class="job-item"><strong>' . $escape($item['router_code'] . ' — ' . $item['router_name']) . '</strong> · ' . $escape($item['status']);
+                $body .= '<div class="job-item"><strong>' . $escape($item['router_code'] . ' — ' . $item['router_name']) . '</strong> · ' . $statusBadge((string) $item['status']);
                 if ($item['status'] === 'completed') {
                     $body .= '<div class="muted">Voucher terdeteksi: ' . $escape($item['observed_vouchers']) . ' · Penjualan baru: ' . $escape($item['new_sales']) . ' · Sudah tercatat: ' . $escape($item['existing_sales']) . '</div>';
                 }
