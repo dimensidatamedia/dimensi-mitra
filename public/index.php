@@ -21,6 +21,8 @@ use App\Sync\SyncCenterService;
 use App\Billing\BillingService;
 use App\Reports\PublishedReportService;
 use App\Printing\PrintManagementService;
+use App\Audit\AuditLogService;
+use App\Monitoring\MonitoringService;
 
 try {
     $app = require dirname(__DIR__) . '/bootstrap/app.php';
@@ -44,11 +46,7 @@ $secureCookie = isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== '' && $_SERVER
 
 if ($method === 'GET' && $path === '/health') {
     header('Content-Type: application/json; charset=utf-8');
-    echo json_encode([
-        'application' => $app['config']['app']['name'],
-        'status' => 'ok',
-        'environment' => $app['config']['app']['env'],
-    ], JSON_UNESCAPED_SLASHES);
+    echo json_encode(['status' => 'ok'], JSON_UNESCAPED_SLASHES);
     exit;
 }
 
@@ -164,6 +162,15 @@ try {
         }
         if ($gate->allows((int) $user['id'], 'printing.manage')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Kontrol Cetak</h2><p>Atur izin cetak global dan template laporan.</p></div><a class="button" href="/print-settings">Pengaturan cetak</a></div></section>';
+        }
+        if ($gate->allows((int) $user['id'], 'monitoring.view')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Monitoring</h2><p>Kesehatan database, antrean sinkronisasi, router, dan backup.</p></div><a class="button" href="/monitoring">Buka monitoring</a></div></section>';
+        }
+        if ($gate->allows((int) $user['id'], 'audit.view')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Audit Log</h2><p>Riwayat aktivitas dan perubahan penting platform.</p></div><a class="button" href="/audit">Lihat audit</a></div></section>';
+        }
+        if ($gate->allows((int) $user['id'], 'backups.manage')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Backup & Restore</h2><p>Arsip database terenkripsi dan panduan pemulihan.</p></div><a class="button" href="/backups">Kelola backup</a></div></section>';
         }
         $page('Dashboard', $body);
         exit;
@@ -931,6 +938,73 @@ try {
             echo '</tbody></table>';
         }
         echo '<div class="footer">' . $escape($template['footer_text']) . '</div></main></body></html>';
+        exit;
+    }
+
+
+    if ($method === 'GET' && $path === '/monitoring') {
+        AuthGuard::requirePermission($gate, 'monitoring.view');
+        $snapshot = (new MonitoringService($db))->snapshot();
+        $body = '<div class="top"><div><h1>Monitoring</h1><p>Status operasional aplikasi · diperiksa ' . $escape($snapshot['checked_at']) . ' UTC</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body .= '<section class="panel"><h2>Status keseluruhan: ' . $escape(strtoupper($snapshot['overall'])) . '</h2><div class="grid">';
+        foreach ($snapshot['checks'] as $check) {
+            $body .= '<div class="panel"><div class="muted">' . $escape(strtoupper(str_replace('_', ' ', $check['key']))) . '</div><strong>' . $escape(strtoupper($check['status'])) . '</strong><p>' . $escape($check['message']) . '</p>';
+            if (!empty($check['last_success'])) $body .= '<div class="muted">Sinkronisasi terakhir berhasil: ' . $escape($check['last_success']) . '</div>';
+            if (!empty($check['last_backup_at'])) $body .= '<div class="muted">Backup terakhir: ' . $escape($check['last_backup_at']) . '</div>';
+            $body .= '</div>';
+        }
+        $body .= '</div></section><section class="panel"><h2>Riwayat pemeriksaan</h2>';
+        $history = $db->query('SELECT check_key, status, checked_at FROM monitoring_checks ORDER BY id DESC LIMIT 40')->fetchAll(PDO::FETCH_ASSOC);
+        $body .= '<div style="overflow-x:auto"><table><thead><tr><th>Komponen</th><th>Status</th><th>Waktu (UTC)</th></tr></thead><tbody>';
+        foreach ($history as $item) $body .= '<tr><td>' . $escape($item['check_key']) . '</td><td>' . $escape(strtoupper($item['status'])) . '</td><td>' . $escape($item['checked_at']) . '</td></tr>';
+        if ($history === []) $body .= '<tr><td colspan="3">Belum ada data monitoring.</td></tr>';
+        $body .= '</tbody></table></div></section>';
+        $page('Monitoring', $body);
+        exit;
+    }
+
+    if ($method === 'GET' && $path === '/audit') {
+        AuthGuard::requirePermission($gate, 'audit.view');
+        $term = trim((string) ($_GET['q'] ?? ''));
+        $action = trim((string) ($_GET['action'] ?? ''));
+        $pageNumber = max(1, (int) ($_GET['page'] ?? 1));
+        $result = (new AuditLogService($db))->search($term, $action, $pageNumber, 50);
+        $body = '<div class="top"><div><h1>Audit Log</h1><p>Riwayat aktivitas penting. Data sensitif disamarkan saat ditampilkan.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>';
+        $body .= '<section class="panel"><form method="get" action="/audit"><div class="grid"><div><label>Cari ID, email, atau subjek</label><input name="q" maxlength="100" value="' . $escape($term) . '"></div><div><label>Action tepat</label><input name="action" maxlength="120" value="' . $escape($action) . '"></div></div><p><button type="submit">Filter</button></p></form>';
+        $body .= '<p class="muted">Total ' . $escape($result['total']) . ' aktivitas · halaman ' . $escape($result['page']) . '</p><div style="overflow-x:auto"><table><thead><tr><th>Waktu</th><th>Aktor</th><th>Aktivitas</th><th>Subjek</th><th>Metadata</th></tr></thead><tbody>';
+        foreach ($result['rows'] as $row) {
+            $metadata = json_encode($row['metadata'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+            $body .= '<tr><td>' . $escape($row['created_at']) . '</td><td>' . $escape($row['actor_email'] ?? 'System') . '</td><td>' . $escape($row['action']) . '</td><td>' . $escape(($row['subject_type'] ?? '') . ' #' . ($row['subject_id'] ?? '')) . '</td><td><code>' . $escape($metadata ?: '{}') . '</code></td></tr>';
+        }
+        if ($result['rows'] === []) $body .= '<tr><td colspan="5">Tidak ada aktivitas yang cocok.</td></tr>';
+        $body .= '</tbody></table></div>';
+        $queryString = http_build_query(['q' => $term, 'action' => $action]);
+        $body .= '<div class="actions">';
+        if ($pageNumber > 1) $body .= '<a class="button secondary" href="/audit?' . $escape($queryString) . '&page=' . ($pageNumber - 1) . '">Sebelumnya</a>';
+        if ($pageNumber * $result['per_page'] < $result['total']) $body .= '<a class="button secondary" href="/audit?' . $escape($queryString) . '&page=' . ($pageNumber + 1) . '">Berikutnya</a>';
+        $body .= '</div></section>';
+        $page('Audit Log', $body);
+        exit;
+    }
+
+    if ($method === 'GET' && $path === '/backups') {
+        AuthGuard::requirePermission($gate, 'backups.manage');
+        $rows = $db->query(
+            'SELECT id, status, backup_file, file_size_bytes, sha256, database_name,
+                started_at, finished_at, error_message FROM backup_jobs ORDER BY id DESC LIMIT 50'
+        )->fetchAll(PDO::FETCH_ASSOC);
+        $body = '<div class="top"><div><h1>Backup & Restore</h1><p>Backup database terenkripsi AES-256-GCM, dengan pemulihan melalui CLI saja.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>';
+        $backupReady = (string) ($_ENV['BACKUP_DIR'] ?? '') !== '' && strlen((string) ($_ENV['BACKUP_ENCRYPTION_KEY'] ?? '')) >= 32;
+        $body .= '<section class="panel"><h2>Status konfigurasi</h2><p>' . ($backupReady ? 'Variabel BACKUP_DIR dan BACKUP_ENCRYPTION_KEY tersedia.' : 'Konfigurasi backup belum lengkap. Atur BACKUP_DIR dan BACKUP_ENCRYPTION_KEY pada file environment di luar web root.') . '</p><p class="muted">Backup harus disalin ke lokasi offsite terpisah. Jangan simpan satu-satunya salinan pada VPS yang sama.</p><h3>Buat backup (terminal SSH)</h3><pre>php bin/database-backup.php --create</pre><h3>Restore (destruktif, terminal SSH)</h3><pre>php bin/database-backup.php --restore=NAMA_FILE.dmbak --database=NAMA_DATABASE --confirm</pre><p class="muted">Restore mengganti isi database target. Pastikan nama database tepat, hentikan worker aplikasi, dan lakukan backup kondisi terkini sebelum pemulihan.</p></section>';
+        $body .= '<section class="panel"><h2>Riwayat backup</h2><div style="overflow-x:auto"><table><thead><tr><th>ID</th><th>Status</th><th>File</th><th>Database</th><th>Ukuran</th><th>SHA-256</th><th>Waktu</th></tr></thead><tbody>';
+        foreach ($rows as $row) {
+            $size = $row['file_size_bytes'] === null ? '—' : number_format((int) $row['file_size_bytes']) . ' byte';
+            $body .= '<tr><td>' . $escape($row['id']) . '</td><td>' . $escape(strtoupper($row['status'])) . '</td><td>' . $escape($row['backup_file'] ?? '—') . '</td><td>' . $escape($row['database_name']) . '</td><td>' . $escape($size) . '</td><td><code>' . $escape($row['sha256'] ?? '—') . '</code></td><td>' . $escape($row['started_at']) . '</td></tr>';
+            if (!empty($row['error_message'])) $body .= '<tr><td colspan="7">Kendala: ' . $escape($row['error_message']) . '</td></tr>';
+        }
+        if ($rows === []) $body .= '<tr><td colspan="7">Belum ada backup.</td></tr>';
+        $body .= '</tbody></table></div></section>';
+        $page('Backup & Restore', $body);
         exit;
     }
 
