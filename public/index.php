@@ -147,8 +147,8 @@ try {
         if ($gate->allows((int) $user['id'], 'sales.view')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Penjualan</h2><p>Riwayat voucher yang pertama kali digunakan.</p></div><a class="button" href="/sales">Lihat penjualan</a></div></section>';
         }
-        if ($gate->allows((int) $user['id'], 'vouchers.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Voucher Hotspot</h2><p>Buat akun voucher pada router sesuai pemetaan profil paket.</p></div><a class="button" href="/vouchers">Generator voucher</a></div></section>';
+        if ($gate->allows((int) $user['id'], 'sync.run')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Sync Center</h2><p>Pantau sinkronisasi router dan pencatatan penjualan.</p></div><a class="button" href="/sync">Buka Sync Center</a></div></section>';
         }
         $page('Dashboard', $body);
         exit;
@@ -647,6 +647,57 @@ try {
         if ($rows === []) $body .= '<tr><td colspan="8">Belum ada penjualan yang terdeteksi.</td></tr>';
         $body .= '</tbody></table></div><p class="muted">Menampilkan maksimal 100 transaksi terbaru. Waktu penjualan adalah waktu pertama kali terdeteksi oleh proses sinkronisasi.</p></section>';
         $page('Riwayat Penjualan', $body);
+        exit;
+    }
+
+    if ($method === 'POST' && $path === '/sync/run') {
+        $actor = AuthGuard::requirePermission($gate, 'sync.run');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+        $routerManagement = new RouterManagementService($db);
+        $center = new SyncCenterService(
+            $db,
+            new RouterConnectionService($db, $routerManagement),
+            new FirstLoginSaleSyncService($db, $routerManagement)
+        );
+        $jobId = $center->enqueueRouterSync((int) $actor['id']);
+        $audit->record((int) $actor['id'], 'sync.job_queued', 'sync_job', (string) $jobId);
+        $_SESSION['_flash'] = 'Sinkronisasi masuk antrean sebagai pekerjaan #' . $jobId . '. Worker akan memprosesnya.';
+        header('Location: /sync', true, 303);
+        exit;
+    }
+
+    if ($method === 'GET' && $path === '/sync') {
+        AuthGuard::requirePermission($gate, 'sync.run');
+        $routerManagement = new RouterManagementService($db);
+        $center = new SyncCenterService(
+            $db,
+            new RouterConnectionService($db, $routerManagement),
+            new FirstLoginSaleSyncService($db, $routerManagement)
+        );
+        $jobs = $center->listRecent(30);
+        $body = '<div class="top"><div><h1>Sync Center</h1><p>Antrean sinkronisasi router, status koneksi, dan rekonsiliasi penjualan pertama.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body .= '<section class="panel"><div class="top"><div><h2>Sinkronisasi router</h2><p>Memeriksa koneksi router aktif dan mencocokkan counter penggunaan voucher dengan penjualan SQL.</p></div><form method="post" action="/sync/run">' . $csrf() . '<button type="submit">Jalankan sinkronisasi</button></form></div><p class="muted">Permintaan hanya membuat pekerjaan antrean. Proses berjalan melalui worker CLI, bukan di halaman web.</p></section>';
+        $body .= '<section class="panel"><h2>Riwayat pekerjaan</h2>';
+        if ($jobs === []) {
+            $body .= '<p class="muted">Belum ada pekerjaan sinkronisasi.</p>';
+        }
+        foreach ($jobs as $job) {
+            $body .= '<div style="border:1px solid #e5eaf2;border-radius:12px;padding:16px;margin:12px 0"><div class="top"><div><strong>Pekerjaan #' . $escape($job['id']) . '</strong><div class="muted">' . $escape($job['created_at']) . ' · ' . $escape($job['requested_by_email'] ?? 'Terjadwal') . '</div></div><strong>' . $escape(strtoupper($job['status'])) . '</strong></div><p>Router selesai: ' . $escape($job['completed_routers']) . ' / ' . $escape($job['total_routers']) . ' · Gagal: ' . $escape($job['failed_routers']) . '</p>';
+            foreach ($job['items'] as $item) {
+                $body .= '<div style="padding:10px 0;border-top:1px solid #eef1f6"><strong>' . $escape($item['router_code'] . ' — ' . $item['router_name']) . '</strong> · ' . $escape($item['status']);
+                if ($item['status'] === 'completed') {
+                    $body .= '<div class="muted">Voucher terdeteksi: ' . $escape($item['observed_vouchers']) . ' · Penjualan baru: ' . $escape($item['new_sales']) . ' · Sudah tercatat: ' . $escape($item['existing_sales']) . '</div>';
+                }
+                if (!empty($item['error_message'])) $body .= '<div class="muted">Kendala: ' . $escape($item['error_message']) . '</div>';
+                $body .= '</div>';
+            }
+            $body .= '</div>';
+        }
+        $body .= '</section>';
+        $page('Sync Center', $body);
         exit;
     }
 
