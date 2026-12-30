@@ -5,9 +5,6 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Billing\BillingService;
-use PDO;
-use RuntimeException;
-
 $dsn = getenv('TEST_DB_DSN');
 if (!$dsn) {
     fwrite(STDOUT, "Skipped billing integration checks (TEST_DB_DSN is not set).\n");
