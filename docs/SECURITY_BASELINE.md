@@ -2,21 +2,42 @@
 
 ## Included
 - Argon2id password hashing and verification.
-- Database-backed role/permission lookup; permissions must be checked server-side.
-- Authentication and role/permission guards.
+- Database-backed role/permission lookup; permissions are checked server-side.
+- Login, logout, dashboard, account listing, account creation, and account-status routes in `public/index.php`.
+- Authentication and permission guards on protected routes/actions.
 - Session ID rotation after authentication; HttpOnly and SameSite=Lax cookies.
-- Session-bound CSRF token helper.
+- Session-bound CSRF tokens on login, logout, account creation, and account-status changes.
 - Database-backed login throttling (8 failed attempts per email+IP pair in 15 minutes).
-- Audit log writer with HMAC-hashed IP addresses.
+- Audit events for authentication and account create/status-change actions.
+- Controlled CLI-only first Superadmin provisioning; password is prompted interactively.
+- Mitra role receives dashboard and sales-view baseline permissions only. Agent directory access is reserved for platform administrators.
 
-## Required integration before production
-- Call LoginThrottle::isBlocked() before password verification and LoginThrottle::record() for every attempt, including blocked attempts as a security event.
-- Use AuditLogger for successful/failed login, logout, role changes, user changes, router changes, voucher operations, invoice/payment changes, and privileged settings.
-- Apply AuthGuard::requireAuthenticated(), requireRole(), or requirePermission() to every protected route/action. Never rely on navigation visibility.
-- Add permission seed data and controlled initial Superadmin provisioning; no default password is provided.
-- Validate CSRF tokens on every state-changing request and use POST/DELETE semantics, not GET.
-- Add a scheduled retention job for old login_attempts; retain audit_logs according to policy.
+## Current route map
+| Method | Path | Access |
+| --- | --- | --- |
+| GET | /health | Public, minimal health response |
+| GET | /login | Guest |
+| POST | /login | Guest + CSRF + login throttle |
+| POST | /logout | Authenticated + CSRF |
+| GET | /dashboard | `dashboard.view` |
+| GET | /accounts | `users.view` or `agents.view` |
+| POST | /accounts | `agents.create` for Mitra profile or `users.create` + `access.roles.manage` for Superadmin |
+| POST | /accounts/status | `agents.update` for Mitra or `users.suspend` for other accounts |
+
+## Migration order
+1. `202612300000_create_users_table.sql`
+2. `202612300001_create_access_control_tables.sql`
+3. `202612300002_create_security_logs.sql`
+4. `202612300003_create_agents_table.sql`
+5. `202612300004_seed_permissions.sql`
+
+## Required integration and verification before production
+- Add automated tests for route guards, CSRF rejection, login throttling, account creation, and status changes.
+- Add tenant-scoped Mitra data access before implementing voucher, router, sales, invoice, or report endpoints. Never expose global records to a Mitra.
+- Add account edit, password reset, and role-assignment workflows with audit coverage.
+- Add a scheduled retention job for old `login_attempts`; retain `audit_logs` according to policy.
 - Configure HTTPS and set the session cookie Secure flag to true in production.
-- Test rate-limit concurrency, RBAC denial paths, session fixation, CSRF, and cross-Mitra data isolation.
+- Validate rate-limit concurrency, RBAC denial paths, session fixation, CSRF, and cross-Mitra data isolation.
+- Review reverse-proxy HTTPS handling before enabling secure cookies behind Nginx.
 
-These files are an implementation baseline, not a production security certification.
+These files are an implementation baseline, not a production security certification. Migrations and live integration tests have not been run.
