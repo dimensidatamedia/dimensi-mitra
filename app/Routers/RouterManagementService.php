@@ -214,10 +214,9 @@ final class RouterManagementService
         if ($address === '' || strlen($address) > 253 || str_ends_with($address, '.')) return false;
 
         $host = strtolower($address);
-        if ($host === 'localhost' || str_ends_with($host, '.localhost')
-            || str_ends_with($host, '.local') || str_ends_with($host, '.internal')) {
-            return false;
-        }
+        // Only the explicitly configured public gateway is allowed. This prevents
+        // arbitrary hostnames from turning the router connector into an SSRF proxy.
+        if ($host !== 'remote.dimensi.net') return false;
 
         $labels = explode('.', $host);
         if (count($labels) < 2) return false;
@@ -237,7 +236,9 @@ final class RouterManagementService
         $version = (string) ($input['version'] ?? 'unknown');
         $address = trim((string) ($input['address'] ?? ''));
         $tls = filter_var($input['tls'] ?? false, FILTER_VALIDATE_BOOL);
-        $port = (int) ($input['port'] ?? ($tls ? 8729 : 8728));
+        $rawPort = $input['port'] ?? ($tls ? 8729 : 8728);
+        $validatedPort = filter_var($rawPort, FILTER_VALIDATE_INT);
+        $port = $validatedPort === false ? 0 : $validatedPort;
         $username = trim((string) ($input['username'] ?? ''));
         $password = (string) ($input['password'] ?? '');
 
