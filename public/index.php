@@ -690,7 +690,7 @@ try {
             foreach ($newCredentials as $credential) {
                 $body .= '<tr><td><strong>' . $escape($credential['username'] ?? '') . '</strong></td><td><code>' . $escape($credential['password'] ?? '') . '</code></td><td>' . $statusBadge((string) ($credential['status'] ?? 'active')) . '</td></tr>';
             }
-            $body .= '</tbody></table></div><div class="actions voucher-result-actions"><button type="button" class="secondary" onclick="window.print()">Cetak daftar voucher</button></div></section>';
+            $body .= '</tbody></table></div><p class="muted voucher-print-note">Simpan kredensial ini sekarang. Untuk mencetak, gunakan Ctrl+P atau perintah Print pada browser.</p></section>';
         }
         $body .= '<section class="panel"><h2>Buat voucher</h2>';
         if ($mappings !== []) {
@@ -816,7 +816,7 @@ try {
         $body .= '<section class="panel"><h2>Daftar invoice</h2><div class="table-scroll"><table><thead><tr><th>Nomor</th><th>Mitra</th><th>Periode</th><th>Total HPP</th><th>Dibayar</th><th>Sisa</th><th>Jatuh tempo</th><th>Status</th>' . ($isBillingAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
         foreach ($invoices as $invoice) {
             $overdue = $invoice['status'] !== 'void' && (float) $invoice['balance_amount'] > 0 && $invoice['due_at'] < gmdate('Y-m-d');
-            $status = $invoice['status_display'] === 'paid' ? 'paid' : ($overdue ? 'overdue' : (string) $invoice['status_display']);
+            $status = $invoice['status_display'] === 'paid' ? 'lunas' : ($overdue ? 'jatuh_tempo' : (string) $invoice['status_display']);
             $body .= '<tr><td><strong>' . $escape($invoice['invoice_number']) . '</strong></td><td>' . $escape($invoice['agent_code'] . ' — ' . $invoice['agent_name']) .
                 '</td><td>' . $escape($invoice['period_start'] . ' s/d ' . $invoice['period_end']) . '</td><td>Rp ' . $escape(number_format((float) $invoice['total_amount'], 0, ',', '.')) .
                 '</td><td>Rp ' . $escape(number_format((float) $invoice['paid_amount'], 0, ',', '.')) . '</td><td>Rp ' . $escape(number_format((float) $invoice['balance_amount'], 0, ',', '.')) .
