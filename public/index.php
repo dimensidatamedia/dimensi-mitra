@@ -80,7 +80,7 @@ try {
         $safeTitle = $escape($title);
         $currentUser = AuthGuard::user();
         echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f5f7fb"><title>' . $safeTitle . ' · ' . $name . '</title>';
-        echo '<link rel="stylesheet" href="/assets/app.css?v=2"></head><body>';
+        echo '<link rel="stylesheet" href="/assets/app.css?v=3"></head><body>';
         if ($currentUser === null) {
             echo '<main class="shell shell-auth"><div class="auth-brand"><span class="brand-mark">DM</span><span>' . $name . '</span></div>' . $body . '</main>';
         } else {
