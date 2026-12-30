@@ -15,6 +15,9 @@ use App\Packages\PackageManagementService;
 use App\Routers\RouterManagementService;
 use App\Vouchers\VoucherManagementService;
 use App\Sales\FirstLoginSaleService;
+use App\Sales\FirstLoginSaleSyncService;
+use App\Routers\RouterConnectionService;
+use App\Sync\SyncCenterService;
 
 try {
     $app = require dirname(__DIR__) . '/bootstrap/app.php';
