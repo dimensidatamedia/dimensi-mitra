@@ -44,14 +44,16 @@ final class RouterOsApiClient
     }
 
     public function addHotspotUser(
-        string $username,
-        string $password,
+        string $apiUsername,
+        string $apiPassword,
+        string $voucherUsername,
+        string $voucherPassword,
         string $profile,
         int $validitySeconds,
         int $dataLimitBytes,
         string $comment
     ): void {
-        if ($username === '' || $password === '' || $profile === '') {
+        if ($apiUsername === '' || $apiPassword === '' || $voucherUsername === '' || $voucherPassword === '' || $profile === '') {
             throw new RuntimeException('Username, password, dan profil voucher wajib diisi.');
         }
         if ($validitySeconds < 0 || $dataLimitBytes < 0) {
@@ -61,11 +63,11 @@ final class RouterOsApiClient
         $this->openSocket();
         try {
             // RouterOS creates the account only after a successful API login.
-            $this->authenticateFromCredentials($username, $password);
+            $this->authenticateFromCredentials($apiUsername, $apiPassword);
             $words = [
                 '/ip/hotspot/user/add',
-                '=name=' . $username,
-                '=password=' . $password,
+                '=name=' . $voucherUsername,
+                '=password=' . $voucherPassword,
                 '=profile=' . $profile,
                 '=comment=' . $comment,
                 '=disabled=no',
