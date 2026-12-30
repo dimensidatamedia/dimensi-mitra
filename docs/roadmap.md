@@ -4,7 +4,8 @@
 - [ ] Validate and finalize the MariaDB schema and migration strategy.
 - [ ] Implement roles, permissions, Superadmin, and Mitra authentication.
 - [x] Implement VPN-only router inventory, encrypted API credentials, and Mitra assignment history.
-- [ ] Implement and test secure RouterOS transport adapter and live RouterOS v6/v7 connectivity.
+- [x] Implement bounded RouterOS API transport, modern/legacy login, and TLS certificate verification.
+- [ ] Run protocol tests and controlled live RouterOS v6/v7 connectivity checks through VPN.
 - [ ] Implement package/profile mapping and assignments.
 - [ ] Implement voucher generation and lifecycle.
 - [ ] Implement login event ingestion and idempotent sales.
