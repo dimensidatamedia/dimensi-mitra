@@ -99,3 +99,13 @@ form{min-width:0}form p:last-child{margin-bottom:0}.panel form button{margin-top
 .job-item{padding:10px 0;border-top:1px solid #eef1f6}
 .error-page{margin:0;min-height:100vh;padding:40px;background:var(--canvas);font:16px system-ui,sans-serif}
 .error-page h1{margin-bottom:18px}
+
+/* Dashboard module launcher */
+.module-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:14px;margin-top:18px}
+.module-card{display:flex;min-height:138px;flex-direction:column;justify-content:center;margin:0;padding:18px 20px;transition:border-color .16s,box-shadow .16s,transform .16s}
+.module-card:hover{border-color:#cbd8ef;box-shadow:0 8px 22px #1b31500d;transform:translateY(-1px)}
+.module-card .top{align-items:center;margin:0}
+.module-card h2{margin:0;font-size:15px}
+.module-card p{margin:7px 0 0;font-size:12px}
+.module-card .button{flex:0 0 auto}
+@media(max-width:640px){.module-grid{grid-template-columns:1fr;gap:10px}.module-card{min-height:0;padding:15px}.module-card .top{align-items:flex-start;flex-direction:row}.module-card .button{padding:8px 10px;font-size:11px}}
