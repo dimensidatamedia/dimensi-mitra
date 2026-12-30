@@ -167,6 +167,35 @@ final class RouterOsApiClient
         }
     }
 
+    /**
+     * Read Hotspot profile names without changing router configuration.
+     *
+     * @return list<string>
+     */
+    public function listHotspotProfiles(string $apiUsername, string $apiPassword): array
+    {
+        $this->openSocket();
+        try {
+            $this->authenticateFromCredentials($apiUsername, $apiPassword);
+            $result = $this->talk(['/ip/hotspot/user/profile/print']);
+            if ($this->findSentence($result, '!done') === null) {
+                throw new RuntimeException($this->trapMessage($result) ?? 'Gagal membaca daftar profil Hotspot router.');
+            }
+
+            $profiles = [];
+            foreach ($result as $sentence) {
+                if (($sentence['!type'] ?? null) !== '!re') continue;
+                $name = trim((string) ($sentence['name'] ?? ''));
+                if ($name !== '') $profiles[$name] = true;
+            }
+            $names = array_keys($profiles);
+            sort($names, SORT_NATURAL | SORT_FLAG_CASE);
+            return $names;
+        } finally {
+            $this->close();
+        }
+    }
+
     public function hasHotspotProfile(string $apiUsername, string $apiPassword, string $profileName): bool
     {
         if ($profileName === '') return false;
