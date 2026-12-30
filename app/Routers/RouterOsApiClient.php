@@ -194,15 +194,7 @@ final class RouterOsApiClient
         $done = $this->findSentence($login, '!done');
 
         if ($done !== null && isset($done['ret'])) {
-            $challengeHex = (string) $done['ret'];
-            if ($challengeHex === '' || (strlen($challengeHex) % 2) !== 0 || !ctype_xdigit($challengeHex)) {
-                throw new RuntimeException('Challenge autentikasi router tidak valid.');
-            }
-            $challenge = hex2bin($challengeHex);
-            if ($challenge === false) {
-                throw new RuntimeException('Challenge autentikasi router tidak valid.');
-            }
-            $response = '00' . md5("\x00" . $apiPassword . $challenge);
+            $response = RouterOsCompatibility::legacyLoginResponse($apiPassword, (string) $done['ret']);
             $login = $this->talk(['/login', '=name=' . $apiUsername, '=response=' . $response]);
         }
 
