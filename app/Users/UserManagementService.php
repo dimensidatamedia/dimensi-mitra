@@ -134,15 +134,18 @@ final class UserManagementService
             }
 
             if ((bool) $account['is_superadmin'] && $status !== 'active') {
-                $activeAdmins = (int) $this->db->query(
-                    "SELECT COUNT(DISTINCT u.id)
+                $adminLock = $this->db->query(
+                    "SELECT u.id
                      FROM users u
                      INNER JOIN user_roles ur ON ur.user_id = u.id
                      INNER JOIN roles r ON r.id = ur.role_id
                      WHERE r.slug = 'superadmin'
                        AND u.status = 'active'
-                       AND u.deleted_at IS NULL"
-                )->fetchColumn();
+                       AND u.deleted_at IS NULL
+                     ORDER BY u.id
+                     FOR UPDATE"
+                );
+                $activeAdmins = count($adminLock->fetchAll(PDO::FETCH_COLUMN));
 
                 if ($activeAdmins <= 1) {
                     throw new RuntimeException('Tidak dapat menonaktifkan Superadmin aktif terakhir.');
