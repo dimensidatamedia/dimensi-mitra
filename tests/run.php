@@ -90,6 +90,8 @@ $assert(!$acceptedPort(array_merge($validRouterInput, ['port' => '8728junk'])), 
 $assert(!$acceptedPort(array_merge($validRouterInput, ['port' => '9999'])), 'unsupported API port is rejected');
 $assert(!$acceptedPort(array_merge($validRouterInput, ['tls' => '1', 'port' => '2101'])), 'forwarded non-TLS port cannot be used with TLS');
 
+$monitoringMethod = new ReflectionMethod(RouterOsApiClient::class, 'readMonitoringSnapshot');
+$assert($monitoringMethod->isPublic(), 'read-only RouterOS monitoring snapshot is exposed');
 $profileInventoryMethod = new ReflectionMethod(RouterOsApiClient::class, 'listHotspotProfiles');
 $assert($profileInventoryMethod->isPublic(), 'RouterOS profile inventory is exposed as a read-only client operation');
 $assert((new ReflectionMethod(RouterOsApiClient::class, 'listDimensiVoucherInventory'))->isPublic(), 'RouterOS voucher inventory read operation remains available');
