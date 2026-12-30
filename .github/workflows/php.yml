@@ -51,6 +51,7 @@ jobs:
           - app/Routers/RouterManagementService.php
           - app/Routers/RouterOsApiClient.php
           - app/Routers/RouterConnectionService.php
+          - app/Packages/PackageManagementService.php
           - bootstrap/app.php
           - bin/provision-superadmin.php
           - config/app.php
