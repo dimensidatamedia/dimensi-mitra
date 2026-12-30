@@ -178,3 +178,12 @@ pre{max-width:100%;overflow:auto;padding:14px 16px;border:1px solid #e3e9f2;bord
  .job-card>.top{align-items:flex-start}
  .metric{font-size:28px}
 }
+
+/* Consistent state indicators */
+.status-badge{display:inline-flex;align-items:center;justify-content:center;max-width:100%;min-height:23px;padding:3px 8px;border:1px solid #e0e6ef;border-radius:7px;background:#f4f6fa;color:#53627a;font-size:9px;font-weight:800;letter-spacing:.045em;line-height:1.25;white-space:normal;vertical-align:middle}
+.status-active,.status-ok,.status-success,.status-completed,.status-paid,.status-published,.status-online,.status-up,.status-resolved{border-color:#cce9db;background:#eff9f3;color:#20734f}
+.status-warning,.status-pending,.status-queued,.status-running,.status-unknown,.status-open{border-color:#f0dfb6;background:#fff9e9;color:#936316}
+.status-error,.status-failed,.status-suspended,.status-offline,.status-critical,.status-overdue,.status-void,.status-inactive,.status-withdrawn{border-color:#f0cbd0;background:#fff2f3;color:#a62d3e}
+.status-badge+.status-badge{margin-left:4px}
+.panel>h2 .status-badge{margin-left:3px}
+@media(max-width:560px){.status-badge{min-height:21px;padding:3px 6px;font-size:8px}}
