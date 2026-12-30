@@ -121,7 +121,7 @@ final class VoucherManagementService
                      last_error = NULL, updated_at = UTC_TIMESTAMP() WHERE id = :id AND status = 'pending'"
                 );
                 $update->execute(['id' => $voucherId]);
-                $created[] = ['id' => $voucherId, 'username' => $username, 'status' => 'active'];
+                $created[] = ['id' => $voucherId, 'username' => $username, 'password' => $password, 'status' => 'active'];
             } catch (Throwable $exception) {
                 // A timeout can happen after RouterOS accepted the add command. Never retry blindly.
                 $safeError = mb_substr($exception->getMessage(), 0, 500);
