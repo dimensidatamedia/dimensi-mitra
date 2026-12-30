@@ -136,15 +136,14 @@ final class BillingService
             $items = $sales->fetchAll(PDO::FETCH_ASSOC);
             if ($items === []) throw new RuntimeException('Tidak ada penjualan HPP yang belum ditagihkan pada periode ini.');
 
-            $totalQuery = $this->db->prepare(
-                "SELECT CAST(COALESCE(SUM(s.hpp_price), 0) AS DECIMAL(14,2))
-                 FROM sales s LEFT JOIN invoice_sale_claims c ON c.active_sale_id = s.id
-                 WHERE s.owner_agent_id = :agent AND s.status = 'completed'
-                   AND s.sold_at >= :period_start AND s.sold_at < DATE_ADD(:period_end, INTERVAL 1 DAY)
-                   AND c.id IS NULL"
-            );
-            $totalQuery->execute(['agent' => $agentId, 'period_start' => $period['start'], 'period_end' => $period['end']]);
-            $total = (string) $totalQuery->fetchColumn();
+            // Derive the invoice total from the exact locked line-item set, avoiding
+            // a second read that could observe a different set of sales.
+            $totalCents = 0;
+            foreach ($items as $item) {
+                [$whole, $fraction] = array_pad(explode('.', (string) $item['hpp_price'], 2), 2, '0');
+                $totalCents += ((int) $whole * 100) + (int) str_pad(substr($fraction, 0, 2), 2, '0');
+            }
+            $total = intdiv($totalCents, 100) . '.' . str_pad((string) ($totalCents % 100), 2, '0');
 
             $invoiceNumber = 'INV-' . $agentRow['code'] . '-' . str_replace('-', '', $period['start']) . '-' . strtoupper(bin2hex(random_bytes(3)));
             $insert = $this->db->prepare(
