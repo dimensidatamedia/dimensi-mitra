@@ -269,4 +269,5 @@ if ($reloadStatus !== 0) {
     fail('Nginx reload failed; original vhost restored. ' . ($reloadErr ?: $reloadOut));
 }
 
-echo "Backup: {$backup}\nnginx -t: successful\nNginx reload: successful\nRouting installed.\n";
+logEvent('Routing installed successfully for ' . $domain . '; backup=' . $backup);
+echo "Backup: {$backup}\nnginx -t: successful\nNginx reload: successful\nRouting installed.\nLog: /var/log/dimensi-mitra/installer.log\n";
