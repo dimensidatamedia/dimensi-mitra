@@ -19,6 +19,7 @@ use App\Sales\FirstLoginSaleSyncService;
 use App\Routers\RouterConnectionService;
 use App\Sync\SyncCenterService;
 use App\Billing\BillingService;
+use App\Reports\PublishedReportService;
 
 try {
     $app = require dirname(__DIR__) . '/bootstrap/app.php';
@@ -156,6 +157,9 @@ try {
         }
         if ($gate->allows((int) $user['id'], 'invoices.view')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Invoice & Pembayaran</h2><p>Tagihan HPP Mitra dan pencatatan pembayaran.</p></div><a class="button" href="/invoices">Buka billing</a></div></section>';
+        }
+        if ($gate->allows((int) $user['id'], 'reports.view') || $gate->allows((int) $user['id'], 'reports.publish')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Laporan</h2><p>Publikasi snapshot laporan penjualan yang dapat dibaca Mitra.</p></div><a class="button" href="/reports">Buka laporan</a></div></section>';
         }
         $page('Dashboard', $body);
         exit;
@@ -808,6 +812,96 @@ try {
         $audit->record((int) $actor['id'], 'payment.allocation_reversed', 'payment_allocation', (string) $allocationId);
         $_SESSION['_flash'] = 'Alokasi pembayaran berhasil dibalik.';
         header('Location: /invoices', true, 303); exit;
+    }
+
+
+    if ($method === 'GET' && $path === '/reports') {
+        $actor = AuthGuard::requireAuthenticated();
+        $canPublish = $gate->allows((int) $actor['id'], 'reports.publish');
+        if (!$canPublish && !$gate->allows((int) $actor['id'], 'reports.view')) {
+            http_response_code(403);
+            throw new RuntimeException('Permission denied.');
+        }
+        $reportService = new PublishedReportService($db);
+        $reports = $reportService->listForUser((int) $actor['id'], 100);
+        $body = '<div class="top"><div><h1>Laporan</h1><p>Snapshot laporan yang diterbitkan dan tidak dapat diubah oleh Mitra.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        if ($canPublish) {
+            $body .= '<section class="panel"><h2>Publikasikan laporan penjualan</h2><form method="post" action="/reports/publish">' . $csrf() .
+                '<div class="grid"><div><label>Mitra</label><select name="agent_id" required><option value="">Pilih Mitra</option>';
+            foreach ($reportService->listAgents() as $agent) {
+                $body .= '<option value="' . $escape($agent['id']) . '">' . $escape($agent['code'] . ' — ' . $agent['display_name']) . '</option>';
+            }
+            $body .= '</select></div><div><label>Judul laporan</label><input name="title" maxlength="180" placeholder="Laporan penjualan" required></div>' .
+                '<div><label>Mulai periode</label><input type="date" name="period_start" required></div><div><label>Akhir periode</label><input type="date" name="period_end" required></div></div>' .
+                '<p><button type="submit">Terbitkan snapshot</button></p></form><p class="muted">Penerbitan ulang pada Mitra dan periode yang sama membuat revisi baru; revisi lama tetap tersimpan.</p></section>';
+        }
+        $body .= '<section class="panel"><h2>Publikasi laporan</h2><div style="overflow-x:auto"><table><thead><tr><th>Judul</th><th>Mitra</th><th>Periode</th><th>Revisi</th><th>Penjualan</th><th>HPP</th><th>Harga jual</th><th>Margin</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+        foreach ($reports as $report) {
+            $snapshot = $report['snapshot'] ?? [];
+            $summary = $snapshot['summary'] ?? [];
+            $status = $report['status'] === 'published' ? 'TERBIT' : 'DITARIK';
+            $body .= '<tr><td><strong>' . $escape($report['title']) . '</strong></td><td>' . $escape($report['agent_code'] . ' — ' . $report['agent_name']) .
+                '</td><td>' . $escape($report['period_start'] . ' s/d ' . $report['period_end']) . '</td><td>' . $escape($report['revision_no'] ?? '—') .
+                '</td><td>' . $escape($summary['sales_count'] ?? '—') . '</td><td>Rp ' . $escape(number_format((float) ($summary['hpp_total'] ?? 0), 0, ',', '.')) .
+                '</td><td>Rp ' . $escape(number_format((float) ($summary['sell_total'] ?? 0), 0, ',', '.')) .
+                '</td><td>Rp ' . $escape(number_format((float) ($summary['margin_total'] ?? 0), 0, ',', '.')) .
+                '</td><td>' . $escape($status) . '</td><td>';
+            if ($canPublish && $report['status'] === 'published') {
+                $body .= '<form method="post" action="/reports/withdraw">' . $csrf() .
+                    '<input type="hidden" name="report_id" value="' . $escape($report['id']) . '">' .
+                    '<button class="secondary" type="submit">Tarik</button></form>';
+            } else {
+                $body .= '—';
+            }
+            $body .= '</td></tr>';
+            if (is_array($snapshot['sales'] ?? null) && $snapshot['sales'] !== []) {
+                $body .= '<tr><td colspan="10"><details><summary>Lihat rincian ' . $escape(count($snapshot['sales'])) . ' transaksi</summary><div style="overflow-x:auto"><table><thead><tr><th>Voucher</th><th>Paket</th><th>Waktu</th><th>HPP</th><th>Harga jual</th><th>Margin</th></tr></thead><tbody>';
+                foreach ($snapshot['sales'] as $sale) {
+                    $body .= '<tr><td>' . $escape($sale['voucher'] ?? '') . '</td><td>' . $escape($sale['package'] ?? '') .
+                        '</td><td>' . $escape($sale['sold_at'] ?? '') . '</td><td>Rp ' . $escape(number_format((float) ($sale['hpp'] ?? 0), 0, ',', '.')) .
+                        '</td><td>Rp ' . $escape(number_format((float) ($sale['sell_price'] ?? 0), 0, ',', '.')) .
+                        '</td><td>Rp ' . $escape(number_format((float) ($sale['margin'] ?? 0), 0, ',', '.')) . '</td></tr>';
+                }
+                $body .= '</tbody></table></div></details></td></tr>';
+            }
+        }
+        if ($reports === []) $body .= '<tr><td colspan="10">Belum ada laporan yang diterbitkan.</td></tr>';
+        $body .= '</tbody></table></div></section>';
+        $page('Laporan', $body);
+        exit;
+    }
+
+    if ($method === 'POST' && $path === '/reports/publish') {
+        $actor = AuthGuard::requirePermission($gate, 'reports.publish');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+        $reportId = (new PublishedReportService($db))->publishSalesSummary(
+            (int) ($_POST['agent_id'] ?? 0),
+            (string) ($_POST['period_start'] ?? ''),
+            (string) ($_POST['period_end'] ?? ''),
+            (string) ($_POST['title'] ?? ''),
+            (int) $actor['id']
+        );
+        $audit->record((int) $actor['id'], 'report.published', 'published_report', (string) $reportId);
+        $_SESSION['_flash'] = 'Laporan berhasil diterbitkan sebagai snapshot.';
+        header('Location: /reports', true, 303);
+        exit;
+    }
+
+    if ($method === 'POST' && $path === '/reports/withdraw') {
+        $actor = AuthGuard::requirePermission($gate, 'reports.publish');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+        $reportId = (int) ($_POST['report_id'] ?? 0);
+        (new PublishedReportService($db))->withdraw($reportId, (int) $actor['id']);
+        $audit->record((int) $actor['id'], 'report.withdrawn', 'published_report', (string) $reportId);
+        $_SESSION['_flash'] = 'Publikasi laporan berhasil ditarik.';
+        header('Location: /reports', true, 303);
+        exit;
     }
 
     if ($method === 'POST' && $path === '/sync/run') {
