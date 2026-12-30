@@ -25,23 +25,7 @@ final class RouterOsApiClient
     {
         $this->openSocket();
         try {
-            $login = $this->talk(['/login', '=name=' . $username, '=password=' . $password]);
-            $done = $this->findSentence($login, '!done');
-
-            // RouterOS releases before the modern plain login response use a challenge.
-            if ($done !== null && isset($done['ret'])) {
-                $challenge = hex2bin($done['ret']);
-                if ($challenge === false) {
-                    throw new RuntimeException('Challenge autentikasi router tidak valid.');
-                }
-                $response = '00' . md5("\x00" . $password . $challenge);
-                $login = $this->talk(['/login', '=name=' . $username, '=response=' . $response]);
-            }
-
-            if ($this->findSentence($login, '!done') === null) {
-                throw new RuntimeException($this->trapMessage($login) ?? 'Autentikasi API router gagal.');
-            }
-
+            $this->authenticate($username, $password);
             $resource = $this->talk(['/system/resource/print']);
             if ($this->findSentence($resource, '!done') === null) {
                 throw new RuntimeException($this->trapMessage($resource) ?? 'Router tidak merespons perintah resource.');
@@ -57,6 +41,88 @@ final class RouterOsApiClient
         } finally {
             $this->close();
         }
+    }
+
+    public function addHotspotUser(
+        string $username,
+        string $password,
+        string $profile,
+        int $validitySeconds,
+        int $dataLimitBytes,
+        string $comment
+    ): void {
+        if ($username === '' || $password === '' || $profile === '') {
+            throw new RuntimeException('Username, password, dan profil voucher wajib diisi.');
+        }
+        if ($validitySeconds < 0 || $dataLimitBytes < 0) {
+            throw new RuntimeException('Batas voucher tidak valid.');
+        }
+
+        $this->openSocket();
+        try {
+            // RouterOS creates the account only after a successful API login.
+            $this->authenticateFromCredentials($username, $password);
+            $words = [
+                '/ip/hotspot/user/add',
+                '=name=' . $username,
+                '=password=' . $password,
+                '=profile=' . $profile,
+                '=comment=' . $comment,
+                '=disabled=no',
+            ];
+            if ($validitySeconds > 0) {
+                $words[] = '=limit-uptime=' . $this->formatRouterDuration($validitySeconds);
+            }
+            if ($dataLimitBytes > 0) {
+                $words[] = '=limit-bytes-total=' . $dataLimitBytes;
+            }
+
+            $result = $this->talk($words);
+            if ($this->findSentence($result, '!done') === null) {
+                throw new RuntimeException($this->trapMessage($result) ?? 'RouterOS menolak pembuatan voucher.');
+            }
+        } finally {
+            $this->close();
+        }
+    }
+
+    private function authenticateFromCredentials(string $apiUsername, string $apiPassword): void
+    {
+        $login = $this->talk(['/login', '=name=' . $apiUsername, '=password=' . $apiPassword]);
+        $done = $this->findSentence($login, '!done');
+
+        if ($done !== null && isset($done['ret'])) {
+            $challenge = hex2bin($done['ret']);
+            if ($challenge === false) {
+                throw new RuntimeException('Challenge autentikasi router tidak valid.');
+            }
+            $response = '00' . md5("\\x00" . $apiPassword . $challenge);
+            $login = $this->talk(['/login', '=name=' . $apiUsername, '=response=' . $response]);
+        }
+
+        if ($this->findSentence($login, '!done') === null) {
+            throw new RuntimeException($this->trapMessage($login) ?? 'Autentikasi API router gagal.');
+        }
+    }
+
+    private function authenticate(string $username, string $password): void
+    {
+        $this->authenticateFromCredentials($username, $password);
+    }
+
+    private function formatRouterDuration(int $seconds): string
+    {
+        $days = intdiv($seconds, 86400);
+        $seconds %= 86400;
+        $hours = intdiv($seconds, 3600);
+        $seconds %= 3600;
+        $minutes = intdiv($seconds, 60);
+        $seconds %= 60;
+
+        return ($days > 0 ? $days . 'd' : '') .
+            ($hours > 0 ? $hours . 'h' : '') .
+            ($minutes > 0 ? $minutes . 'm' : '') .
+            ($seconds > 0 ? $seconds . 's' : '');
     }
 
     private function openSocket(): void
