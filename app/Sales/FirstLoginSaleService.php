@@ -22,6 +22,47 @@ final class FirstLoginSaleService
      *
      * @return array{sale_id:int,created:bool}
      */
+    public function listRecentForUser(int $userId, int $limit = 100): array
+    {
+        $limit = max(1, min(200, $limit));
+        $isSuperadmin = $this->isSuperadmin($userId);
+        $scope = '';
+        $params = [];
+        if (!$isSuperadmin) {
+            $agentQuery = $this->db->prepare(
+                "SELECT id FROM agents WHERE user_id = :user AND status = 'active' AND deleted_at IS NULL"
+            );
+            $agentQuery->execute(['user' => $userId]);
+            $agentId = $agentQuery->fetchColumn();
+            if ($agentId === false) return [];
+            $scope = ' WHERE s.owner_agent_id = :agent';
+            $params['agent'] = (int) $agentId;
+        }
+
+        $query = $this->db->prepare(
+            "SELECT s.id, s.username_snapshot, s.package_code_snapshot, s.package_name_snapshot,
+                    s.hpp_price, s.sell_price, s.margin_amount, s.sold_at, s.status,
+                    r.code AS router_code, r.name AS router_name,
+                    a.code AS agent_code, a.display_name AS agent_name
+             FROM sales s
+             INNER JOIN routers r ON r.id = s.router_id
+             LEFT JOIN agents a ON a.id = s.owner_agent_id" . $scope .
+            " ORDER BY s.sold_at DESC, s.id DESC LIMIT " . $limit
+        );
+        $query->execute($params);
+        return $query->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function isSuperadmin(int $userId): bool
+    {
+        $query = $this->db->prepare(
+            "SELECT 1 FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id
+             WHERE ur.user_id = :user AND r.slug = 'superadmin' LIMIT 1"
+        );
+        $query->execute(['user' => $userId]);
+        return $query->fetchColumn() !== false;
+    }
+
     public function recordFirstLogin(
         int $routerId,
         string $username,
