@@ -191,7 +191,7 @@ try {
         $roleQuery->execute(['id' => $user['id']]);
         $roles = (string) ($roleQuery->fetchColumn() ?: 'Pengguna');
         $body = '<div class="top"><div><h1>Dashboard</h1><p>Selamat datang, ' . $escape($user['name']) . '.</p></div></div>' . $flashHtml;
-        $body .= '<section class="grid"><div class="panel"><div class="muted">Akun</div><div class="text-strong">' . $escape($user['name']) . '</div><p>' . $escape($user['email']) . '</p></div><div class="panel"><div class="muted">Hak akses</div><div class="text-strong">' . $escape($roles) . '</div><p>Kontrol akses berbasis role dan permission.</p></div></article>';
+        $body .= '<section class="grid"><div class="panel"><div class="muted">Akun</div><div class="text-strong">' . $escape($user['name']) . '</div><p>' . $escape($user['email']) . '</p></div><div class="panel"><div class="muted">Hak akses</div><div class="text-strong">' . $escape($roles) . '</div><p>Kontrol akses berbasis role dan permission.</p></div></section>';
         $body .= '<div class="module-grid">';
         if ($gate->allows((int) $user['id'], 'users.view') || $gate->allows((int) $user['id'], 'agents.view')) {
             $body .= '<article class="panel module-card"><div class="top"><div><h2>Manajemen akun</h2><p>Kelola akun platform dan profil Mitra.</p></div><a class="button" href="/accounts">Buka akun</a></div></article>';
