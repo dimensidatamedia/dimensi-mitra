@@ -74,24 +74,72 @@ try {
     $users = new UserManagementService($db);
 
     $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    $page = static function (string $title, string $body) use ($app, $escape): void {
+    $statusBadge = static function (string $status) use ($escape): string {
+        $normalized = strtolower(trim($status));
+        $slug = preg_replace('/[^a-z0-9]+/', '-', $normalized) ?: 'unknown';
+        $label = strtoupper(str_replace(['_', '-'], ' ', trim($status)));
+        return '<span class="status-badge status-' . $slug . '">' . $escape($label) . '</span>';
+    };
+    $page = static function (string $title, string $body) use ($app, $escape, $gate, $path): void {
         header('Content-Type: text/html; charset=utf-8');
         $name = $escape($app['config']['app']['name']);
         $safeTitle = $escape($title);
-        echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' . $safeTitle . ' · ' . $name . '</title>';
-        echo '<style>
-        :root{color-scheme:light;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:#f4f7fb;color:#172033}
-        *{box-sizing:border-box}body{margin:0;min-height:100vh}.shell{max-width:1080px;margin:0 auto;padding:36px 20px}
-        .top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}.brand{font-weight:800;letter-spacing:.02em;color:#2563eb}
-        .panel{background:#fff;border:1px solid #e5eaf2;border-radius:16px;padding:24px;box-shadow:0 8px 28px rgba(25,45,80,.05);margin-bottom:18px}
-        h1{font-size:26px;margin:0 0 8px}h2{font-size:18px;margin:0 0 16px}p{color:#64748b;line-height:1.55}
-        label{display:block;font-size:13px;font-weight:650;margin:14px 0 6px}input,select{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit;background:#fff}
-        button,.button{display:inline-block;border:0;border-radius:9px;background:#2563eb;color:white;padding:11px 16px;font:inherit;font-weight:650;text-decoration:none;cursor:pointer}
-        .secondary{background:#eaf0fb;color:#1e40af}.muted{font-size:13px;color:#64748b}.error{background:#fff1f2;color:#9f1239;padding:12px;border-radius:9px;margin:14px 0}
-        .success{background:#ecfdf5;color:#166534;padding:12px;border-radius:9px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
-        .metric{font-size:28px;font-weight:800;color:#1d4ed8}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #edf0f5}th{color:#64748b;font-weight:650}
-        .inline{display:inline}.actions{display:flex;gap:8px;align-items:center}@media(max-width:600px){.shell{padding:20px 14px}.top{align-items:flex-start;flex-direction:column}.panel{padding:18px}}
-        </style></head><body><main class="shell"><div class="top"><div class="brand">' . $name . '</div></div>' . $body . '</main></body></html>';
+        $currentUser = AuthGuard::user();
+        echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f5f7fb"><title>' . $safeTitle . ' · ' . $name . '</title>';
+        echo '<link rel="stylesheet" href="/assets/app.css?v=7"></head><body>';
+        if ($currentUser === null) {
+            echo '<main class="shell shell-auth"><div class="auth-brand"><span class="brand-mark">DM</span><span>' . $name . '</span></div>' . $body . '</main>';
+        } else {
+            $groups = [
+                'UTAMA' => [
+                    ['/dashboard', 'Dashboard', ['dashboard.view']],
+                ],
+                'OPERASIONAL' => [
+                    ['/accounts', 'Manajemen akun', ['users.view', 'agents.view']],
+                    ['/routers', 'Router MikroTik', ['routers.manage', 'routers.view']],
+                    ['/packages', 'Paket Hotspot', ['packages.manage']],
+                    ['/vouchers', 'Voucher Hotspot', ['vouchers.manage']],
+                    ['/sales', 'Penjualan', ['sales.view']],
+                ],
+                'SISTEM' => [
+                    ['/sync', 'Sync Center', ['sync.run']],
+                    ['/anomalies', 'Anomaly Center', ['sync.anomalies.manage']],
+                    ['/invoices', 'Invoice & Pembayaran', ['invoices.view']],
+                    ['/reports', 'Laporan', ['reports.view', 'reports.publish']],
+                    ['/print-settings', 'Kontrol Cetak', ['printing.manage']],
+                ],
+                'ADMINISTRASI' => [
+                    ['/monitoring', 'Monitoring', ['monitoring.view']],
+                    ['/audit', 'Audit Log', ['audit.view']],
+                    ['/backups', 'Backup & Restore', ['backups.manage']],
+                ],
+            ];
+            echo '<div class="app-frame"><aside class="sidebar"><a class="sidebar-brand" href="/dashboard"><span class="brand-mark">DM</span><span><strong>' . $name . '</strong><small>MITRA MANAGEMENT</small></span></a><nav class="sidebar-nav" aria-label="Navigasi utama">';
+            foreach ($groups as $groupName => $items) {
+                $groupLinks = '';
+                foreach ($items as [$href, $label, $permissions]) {
+                    $allowed = false;
+                    foreach ($permissions as $permission) {
+                        if ($gate->allows((int) $currentUser['id'], $permission)) {
+                            $allowed = true;
+                            break;
+                        }
+                    }
+                    if (!$allowed) {
+                        continue;
+                    }
+                    $isActive = $path === $href || ($href !== '/dashboard' && str_starts_with($path, $href . '/'));
+                    $active = $isActive ? ' aria-current="page"' : '';
+                    $activeClass = $isActive ? ' is-active' : '';
+                    $groupLinks .= '<a class="nav-link' . $activeClass . '" href="' . $href . '"' . $active . '><span class="nav-indicator"></span><span>' . $escape($label) . '</span></a>';
+                }
+                if ($groupLinks !== '') {
+                    echo '<div class="nav-group"><div class="nav-heading">' . $escape($groupName) . '</div>' . $groupLinks . '</div>';
+                }
+            }
+            echo '</nav><div class="sidebar-footer"><div class="sidebar-user"><span class="user-avatar">' . $escape(strtoupper(substr((string) $currentUser['name'], 0, 1))) . '</span><span class="user-meta"><strong>' . $escape($currentUser['name']) . '</strong><small>' . $escape($currentUser['email']) . '</small></span></div><form method="post" action="/logout"><input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '"><button class="logout-button" type="submit">Keluar dari aplikasi</button></form></div></aside><div class="app-main"><header class="app-topbar"><div><span class="topbar-caption">DIMENSI MITRA / ADMIN CONSOLE</span><strong>' . $safeTitle . '</strong></div><div class="topbar-user"><div class="topbar-user-meta"><strong>' . $escape($currentUser['name']) . '</strong><small>' . $escape($currentUser['email']) . '</small></div><span class="user-avatar">' . $escape(strtoupper(substr((string) $currentUser['name'], 0, 1))) . '</span></div></header><main class="content-area">' . $body . '</main></div></div>';
+        }
+        echo '</body></html>';
     };
     $csrf = static fn (): string => '<input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '">';
     $flash = $_SESSION['_flash'] ?? null;
@@ -108,7 +156,7 @@ try {
             header('Location: /dashboard', true, 302);
             exit;
         }
-        $page('Masuk', '<section class="panel" style="max-width:430px;margin:8vh auto"><h1>Masuk ke DIMENSI MITRA</h1><p>Kelola voucher dan operasional Mitra Anda.</p>' . $flashHtml .
+        $page('Masuk', '<section class="panel auth-panel"><h1>Masuk ke DIMENSI MITRA</h1><p>Kelola voucher dan operasional Mitra Anda.</p>' . $flashHtml .
             '<form method="post" action="/login">' . $csrf() .
             '<label for="email">Email</label><input id="email" name="email" type="email" maxlength="190" autocomplete="username" required>' .
             '<label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required>' .
@@ -149,47 +197,63 @@ try {
         $roleQuery = $db->prepare('SELECT GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR ", ") FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :id');
         $roleQuery->execute(['id' => $user['id']]);
         $roles = (string) ($roleQuery->fetchColumn() ?: 'Pengguna');
-        $body = '<div class="top"><div><h1>Dashboard</h1><p>Selamat datang, ' . $escape($user['name']) . '.</p></div><form method="post" action="/logout">' . $csrf() . '<button class="secondary" type="submit">Keluar</button></form></div>' . $flashHtml;
-        $body .= '<section class="grid"><div class="panel"><div class="muted">Akun</div><div style="font-weight:750">' . $escape($user['name']) . '</div><p>' . $escape($user['email']) . '</p></div><div class="panel"><div class="muted">Hak akses</div><div style="font-weight:750">' . $escape($roles) . '</div><p>Kontrol akses berbasis role dan permission.</p></div></section>';
-        if ($gate->allows((int) $user['id'], 'users.view') || $gate->allows((int) $user['id'], 'agents.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Manajemen akun</h2><p>Kelola akun platform dan profil Mitra.</p></div><a class="button" href="/accounts">Buka akun</a></div></section>';
-        }
-        if ($gate->allows((int) $user['id'], 'routers.manage') || $gate->allows((int) $user['id'], 'routers.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Router MikroTik</h2><p>Kelola router VPN atau lihat router yang ditugaskan kepada Anda.</p></div><a class="button" href="/routers">Buka router</a></div></section>';
-        }
-        if ($gate->allows((int) $user['id'], 'packages.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Paket Hotspot</h2><p>Atur masa aktif, kuota, HPP, dan harga jual paket.</p></div><a class="button" href="/packages">Kelola paket</a></div></section>';
+        $body = '<div class="dashboard-welcome"><div><h1>Dashboard</h1><p>Ringkasan operasional dan akses cepat pengelolaan DIMENSI MITRA.</p></div><div class="dashboard-date">PANEL ADMINISTRASI</div></div>' . $flashHtml;
+        $body .= '<section class="dashboard-kpis">';
+        if ($gate->allows((int) $user['id'], 'routers.manage')) {
+            $routerCount = (int) $db->query("SELECT COUNT(*) FROM routers WHERE deleted_at IS NULL AND status = 'active'")->fetchColumn();
+            $body .= '<article class="kpi-card"><span class="kpi-icon">R</span><div class="kpi-copy"><small>Router aktif</small><strong>' . $escape(number_format($routerCount)) . '</strong></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'vouchers.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Voucher Hotspot</h2><p>Buat akun voucher pada router sesuai pemetaan profil paket.</p></div><a class="button" href="/vouchers">Generator voucher</a></div></section>';
+            $voucherCount = (int) $db->query("SELECT COUNT(*) FROM vouchers WHERE status = 'active'")->fetchColumn();
+            $body .= '<article class="kpi-card"><span class="kpi-icon">V</span><div class="kpi-copy"><small>Voucher aktif</small><strong>' . $escape(number_format($voucherCount)) . '</strong></div></article>';
+        }
+        if ($gate->allows((int) $user['id'], 'invoices.manage')) {
+            $invoiceCount = (int) $db->query("SELECT COUNT(*) FROM invoices WHERE status IN ('issued', 'partial')")->fetchColumn();
+            $body .= '<article class="kpi-card"><span class="kpi-icon">I</span><div class="kpi-copy"><small>Invoice berjalan</small><strong>' . $escape(number_format($invoiceCount)) . '</strong></div></article>';
+        }
+        $body .= '</section>';
+        $body .= '<section class="dashboard-section"><div class="dashboard-section-head"><h2>Akses modul</h2><span>Menu sesuai hak akses</span></div><div class="module-grid">';
+        if ($gate->allows((int) $user['id'], 'users.view') || $gate->allows((int) $user['id'], 'agents.view')) {
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Manajemen akun</h2><p>Kelola akun platform dan profil Mitra.</p></div><a class="button" href="/accounts">Buka</a></div></article>';
+        }
+        if ($gate->allows((int) $user['id'], 'routers.manage') || $gate->allows((int) $user['id'], 'routers.view')) {
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Router MikroTik</h2><p>Kelola koneksi, identitas, dan perangkat router.</p></div><a class="button" href="/routers">Buka</a></div></article>';
+        }
+        if ($gate->allows((int) $user['id'], 'packages.manage')) {
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Paket Hotspot</h2><p>Atur masa aktif, kuota, HPP, dan harga jual.</p></div><a class="button" href="/packages">Buka</a></div></article>';
+        }
+        if ($gate->allows((int) $user['id'], 'vouchers.manage')) {
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Voucher Hotspot</h2><p>Generate voucher sesuai profil paket dan router.</p></div><a class="button" href="/vouchers">Buka</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'sales.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Penjualan</h2><p>Riwayat voucher yang pertama kali digunakan.</p></div><a class="button" href="/sales">Lihat penjualan</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Penjualan</h2><p>Riwayat voucher yang pertama kali digunakan.</p></div><a class="button" href="/sales">Buka</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'sync.run')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Sync Center</h2><p>Pantau sinkronisasi router dan pencatatan penjualan.</p></div><a class="button" href="/sync">Buka Sync Center</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Sync Center</h2><p>Pantau antrean sinkronisasi dan rekonsiliasi.</p></div><a class="button" href="/sync">Buka</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'sync.anomalies.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Anomaly Center</h2><p>Tinjau perbedaan inventaris voucher SQL dan MikroTik.</p></div><a class="button" href="/anomalies">Buka Anomaly Center</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Anomaly Center</h2><p>Tinjau perbedaan inventaris SQL dan MikroTik.</p></div><a class="button" href="/anomalies">Buka</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'invoices.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Invoice & Pembayaran</h2><p>Tagihan HPP Mitra dan pencatatan pembayaran.</p></div><a class="button" href="/invoices">Buka billing</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Invoice & Pembayaran</h2><p>Tagihan HPP Mitra dan pencatatan pembayaran.</p></div><a class="button" href="/invoices">Buka</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'reports.view') || $gate->allows((int) $user['id'], 'reports.publish')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Laporan</h2><p>Publikasi snapshot laporan penjualan yang dapat dibaca Mitra.</p></div><a class="button" href="/reports">Buka laporan</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Laporan</h2><p>Snapshot laporan penjualan dan margin.</p></div><a class="button" href="/reports">Buka</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'printing.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Kontrol Cetak</h2><p>Atur izin cetak global dan template laporan.</p></div><a class="button" href="/print-settings">Pengaturan cetak</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Kontrol Cetak</h2><p>Atur izin cetak dan template laporan.</p></div><a class="button" href="/print-settings">Buka</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'monitoring.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Monitoring</h2><p>Kesehatan database, antrean sinkronisasi, router, dan backup.</p></div><a class="button" href="/monitoring">Buka monitoring</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Monitoring</h2><p>Kesehatan database, antrean, router, dan backup.</p></div><a class="button" href="/monitoring">Buka</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'audit.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Audit Log</h2><p>Riwayat aktivitas dan perubahan penting platform.</p></div><a class="button" href="/audit">Lihat audit</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Audit Log</h2><p>Riwayat aktivitas dan perubahan penting.</p></div><a class="button" href="/audit">Buka</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'backups.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Backup & Restore</h2><p>Arsip database terenkripsi dan panduan pemulihan.</p></div><a class="button" href="/backups">Kelola backup</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Backup & Restore</h2><p>Arsip database terenkripsi dan pemulihan.</p></div><a class="button" href="/backups">Buka</a></div></article>';
         }
+        $body .= '</div></section>';
+        $body .= '<section class="dashboard-account"><span class="user-avatar">' . $escape(strtoupper(substr((string) $user['name'], 0, 1))) . '</span><div><strong>' . $escape($user['name']) . '</strong><small>' . $escape($user['email']) . ' · ' . $escape($roles) . '</small></div></section>';
         $page('Dashboard', $body);
         exit;
     }
@@ -206,21 +270,21 @@ try {
             throw new RuntimeException('Permission denied.');
         }
         $rows = $users->listAccounts(100, 0);
-        $body = '<div class="top"><div><h1>Manajemen akun</h1><p>Daftar akun Superadmin dan Mitra.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Manajemen akun</h1><p>Daftar akun Superadmin dan Mitra.</p></div></div>' . $flashHtml;
         if ($gate->allows((int) $user['id'], 'users.create') || $gate->allows((int) $user['id'], 'agents.create')) {
             $body .= '<section class="panel"><h2>Tambah akun</h2><form method="post" action="/accounts"><input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '"><label for="type">Jenis akun</label><select id="type" name="type"><option value="mitra">Mitra</option><option value="superadmin">Superadmin</option></select><label for="name">Nama</label><input id="name" name="name" maxlength="150" required><label for="email">Email</label><input id="email" name="email" type="email" maxlength="190" required><label for="password">Password (minimal 12 karakter)</label><input id="password" name="password" type="password" minlength="12" required><label for="code">Kode Mitra (khusus Mitra)</label><input id="code" name="agent_code" maxlength="40" pattern="[A-Za-z0-9_-]{3,40}"><label for="phone">Nomor telepon (opsional)</label><input id="phone" name="phone" maxlength="40"><p><button type="submit">Buat akun</button></p></form></section>';
         }
-        $body .= '<section class="panel"><h2>Daftar akun</h2><div style="overflow-x:auto"><table><thead><tr><th>Nama</th><th>Email</th><th>Role</th><th>Kode Mitra</th><th>Status</th></tr></thead><tbody>';
+        $body .= '<section class="panel"><h2>Daftar akun</h2><div class="table-scroll"><table><thead><tr><th>Nama</th><th>Email</th><th>Role</th><th>Kode Mitra</th><th>Status</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             if (!$canUsers && $row['agent_id'] === null) continue;
-            $statusCell = $escape($row['status']);
+            $statusCell = $statusBadge((string) $row['status']);
             $isAgent = $row['agent_id'] !== null;
             $canChange = $isAgent
                 ? $gate->allows((int) $user['id'], 'agents.update')
                 : $gate->allows((int) $user['id'], 'users.suspend');
             if ($canChange && (int) $row['id'] !== (int) $user['id']) {
                 $nextStatus = $row['status'] === 'active' ? 'suspended' : 'active';
-                $statusCell .= '<form method="post" action="/accounts/status" style="margin-top:6px">' .
+                $statusCell .= '<form method="post" action="/accounts/status" class="mt-6">' .
                     '<input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '">' .
                     '<input type="hidden" name="user_id" value="' . $escape($row['id']) . '">' .
                     '<input type="hidden" name="status" value="' . $escape($nextStatus) . '">' .
@@ -317,29 +381,29 @@ try {
             $rows = $agentId === false ? [] : $routerService->listForAgent((int) $agentId);
         }
 
-        $body = '<div class="top"><div><h1>Router MikroTik</h1><p>Kelola router melalui VPN/OpenVPN atau endpoint API yang dapat dijangkau server.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Router MikroTik</h1><p>Kelola router melalui VPN/OpenVPN atau endpoint API yang dapat dijangkau server.</p></div></div>' . $flashHtml;
         if ($isAdmin) {
             $body .= '<section class="panel"><h2>Tambah router</h2><form method="post" action="/routers">' . $csrf() .
                 '<div class="grid"><div><label>Kode router</label><input name="code" maxlength="40" pattern="[A-Za-z0-9_-]{3,40}" required></div>' .
                 '<div><label>Nama router</label><input name="name" maxlength="120" required></div>' .
                 '' .
-                '<div><label>Alamat host/IP</label><input name="address" placeholder="remote.dimensi.net" required></div>' .
-                '<div><label>Port API eksternal</label><input type="number" name="port" min="1" max="65535" value="8728" required></div>' .
-                '<div><label>Mode API</label><select name="tls"><option value="0">API tanpa TLS</option><option value="1">API TLS (port 8729)</option></select></div>' .
-                '<div><label>Username API</label><input name="username" maxlength="128" required></div>' .
-                '<div><label>Password API</label><input type="password" name="password" maxlength="1024" autocomplete="new-password" required></div></div>' .
-                '<p class="muted">Contoh: remote.dimensi.net port 2101 untuk RB750Gr3 (diteruskan ke API 8728), atau port 8728 untuk CHR. Kredensial disimpan terenkripsi. Batasi akses API melalui firewall/VPN.</p><button type="submit">Simpan router</button></form></section>';
+                '<div><label for="router-address">Alamat endpoint</label><input id="router-address" name="address" placeholder="remote.dimensi.net" autocomplete="off" required></div>' .
+                '<div><label for="router-port">Port endpoint</label><input id="router-port" type="number" name="port" min="1" max="65535" value="2101" required></div>' .
+                '<input type="hidden" name="tls" value="0">' .
+                '<div><label for="router-username">Username API</label><input id="router-username" name="username" maxlength="128" autocomplete="username" required></div>' .
+                '<div><label for="router-password">Password API</label><input id="router-password" type="password" name="password" maxlength="1024" autocomplete="new-password" required></div></div>' .
+                '<p class="muted">Isi endpoint seperti remote.dimensi.net dan port 2101. Versi RouterOS akan dideteksi otomatis saat tes koneksi; kredensial disimpan terenkripsi.</p><button type="submit">Simpan router</button></form></section>';
         }
 
-        $body .= '<section class="panel"><h2>Daftar router</h2><div style="overflow-x:auto"><table><thead><tr><th>Kode / Nama</th><th>Endpoint API</th><th>Versi</th><th>Mitra</th><th>Status</th>' . ($isAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
+        $body .= '<section class="panel"><h2>Daftar router</h2><div class="table-scroll"><table><thead><tr><th>Kode / Nama</th><th>Endpoint API</th><th>Versi</th><th>Mitra</th><th>Status</th>' . ($isAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
         foreach ($rows as $row) {
             $body .= '<tr><td><strong>' . $escape($row['code']) . '</strong><br>' . $escape($row['name']) . '</td><td>' .
                 $escape($row['vpn_address']) . ':' . $escape($row['api_port'] ?? '-') . '</td><td>' . $escape($row['routeros_version']) .
-                '</td><td>' . $escape($row['agent_name'] ?? '-') . '</td><td>' . $escape($row['status']) .
+                '</td><td>' . $escape($row['agent_name'] ?? '-') . '</td><td>' . $statusBadge((string) $row['status']) .
                 (!empty($row['last_connected_at']) ? '<br><span class="muted">Terhubung: ' . $escape($row['last_connected_at']) . '</span>' : '') . '</td>';
             if ($isAdmin) {
-                $body .= '<td><a class="button secondary" style="display:inline-block;margin-bottom:8px" href="/routers/monitor?router_id=' . $escape($row['id']) . '">Monitoring</a>' .
-                    '<form method="post" action="/routers/test" style="margin-bottom:8px">' . $csrf() .
+                $body .= '<td><a class="button secondary inline-action mb-8" href="/routers/monitor?router_id=' . $escape($row['id']) . '">Monitoring</a>' .
+                    '<form method="post" action="/routers/test" class="mb-8">' . $csrf() .
                     '<input type="hidden" name="router_id" value="' . $escape($row['id']) . '">' .
                     '<button class="secondary" type="submit">Tes koneksi</button></form>' .
                     '<form method="post" action="/routers/status">' . $csrf() .
@@ -349,7 +413,7 @@ try {
                 if (empty($row['agent_id'])) {
                     $agents = $db->query("SELECT id, code, display_name FROM agents WHERE status = 'active' AND deleted_at IS NULL ORDER BY display_name")->fetchAll(PDO::FETCH_ASSOC);
                     if ($agents !== []) {
-                        $body .= '<form method="post" action="/routers/assign" style="margin-top:8px">' . $csrf() .
+                        $body .= '<form method="post" action="/routers/assign" class="mt-8">' . $csrf() .
                             '<input type="hidden" name="router_id" value="' . $escape($row['id']) . '"><select name="agent_id" required><option value="">Pilih Mitra</option>';
                         foreach ($agents as $agent) {
                             $body .= '<option value="' . $escape($agent['id']) . '">' . $escape($agent['code'] . ' — ' . $agent['display_name']) . '</option>';
@@ -357,7 +421,7 @@ try {
                         $body .= '</select><button class="secondary" type="submit">Tugaskan</button></form>';
                     }
                 } else {
-                    $body .= '<form method="post" action="/routers/unassign" style="margin-top:8px">' . $csrf() .
+                    $body .= '<form method="post" action="/routers/unassign" class="mt-8">' . $csrf() .
                         '<input type="hidden" name="router_id" value="' . $escape($row['id']) . '"><button class="secondary" type="submit">Akhiri penugasan</button></form>';
                 }
                 $body .= '</td>';
@@ -453,17 +517,15 @@ try {
         ));
         $body .= '<section class="panel"><div class="top"><div><h2>Interface</h2><p>' .
             $escape($runningCount) . ' aktif dari ' . $escape(count($interfaces)) . ' interface terdeteksi.</p></div></div>' .
-            '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Tipe</th><th>Status</th><th>MAC Address</th><th>RX kumulatif</th><th>TX kumulatif</th></tr></thead><tbody>';
+            '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Tipe</th><th>Status</th><th>MAC Address</th></tr></thead><tbody>';
         foreach ($interfaces as $interface) {
-            $status = $interface['disabled'] === 'true' ? 'Disabled' : ($interface['running'] === 'true' ? 'Running' : 'Down');
+            $status = $interface['disabled'] === 'true' ? 'disabled' : ($interface['running'] === 'true' ? 'online' : 'offline');
             $body .= '<tr><td><strong>' . $escape($interface['name']) . '</strong></td><td>' . $escape($interface['type']) .
-                '</td><td>' . $escape($status) . '</td><td>' . $escape($interface['mac_address'] !== '' ? $interface['mac_address'] : '—') .
-                '</td><td>' . $escape($interface['rx_byte'] !== '' ? $bytes($interface['rx_byte']) : '—') .
-                '</td><td>' . $escape($interface['tx_byte'] !== '' ? $bytes($interface['tx_byte']) : '—') . '</td></tr>';
+                '</td><td>' . $statusBadge($status) . '</td><td>' . $escape($interface['mac_address'] !== '' ? $interface['mac_address'] : '—') . '</td></tr>';
         }
-        if ($interfaces === []) $body .= '<tr><td colspan="6">Tidak ada interface yang dikembalikan router.</td></tr>';
+        if ($interfaces === []) $body .= '<tr><td colspan="4">Tidak ada interface yang dikembalikan router.</td></tr>';
         $body .= '</tbody></table></div></section>';
-        $body .= '<p class="muted">Data dibaca langsung dari RouterOS dan diperbarui otomatis setiap 30 detik. RX/TX menampilkan total byte jika RouterOS menyediakannya.</p>';
+        $body .= '<p class="muted">Data dibaca langsung dari RouterOS dan diperbarui otomatis setiap 30 detik.</p>';
         $page('Monitoring MikroTik', $body);
         exit;
     }
@@ -535,7 +597,7 @@ try {
         $mappings = $packages->listMappings();
         $routers = $db->query("SELECT id, code, name FROM routers WHERE status = 'active' AND deleted_at IS NULL ORDER BY name")->fetchAll(PDO::FETCH_ASSOC);
         $activePackages = array_values(array_filter($rows, static fn (array $item): bool => $item['status'] === 'active'));
-        $body = '<div class="top"><div><h1>Paket Hotspot</h1><p>Master paket dan harga komersial DIMENSI MITRA.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Paket Hotspot</h1><p>Master paket dan harga komersial DIMENSI MITRA.</p></div></div>' . $flashHtml;
         $body .= '<section class="panel"><h2>Tambah paket</h2><form method="post" action="/packages">' . $csrf() .
             '<div class="grid"><div><label>Kode paket</label><input name="code" maxlength="40" pattern="[A-Za-z0-9_-]{3,40}" required></div>' .
             '<div><label>Nama paket</label><input name="name" maxlength="120" required></div>' .
@@ -544,12 +606,12 @@ try {
             '<div><label>HPP (Rp)</label><input type="number" name="hpp_price" min="0" step="0.01" required></div>' .
             '<div><label>Harga jual (Rp)</label><input type="number" name="sell_price" min="0" step="0.01" required></div></div>' .
             '<p class="muted">Harga jual wajib sama dengan atau lebih tinggi dari HPP. Nama profil MikroTik dipetakan per router pada bagian bawah halaman.</p><button type="submit">Simpan paket</button></form></section>';
-        $body .= '<section class="panel"><h2>Daftar paket</h2><div style="overflow-x:auto"><table><thead><tr><th>Kode / Nama</th><th>Masa aktif</th><th>Kuota</th><th>HPP</th><th>Harga jual</th><th>Status</th><th>Aksi</th><th>Cetak</th></tr></thead><tbody>';
+        $body .= '<section class="panel"><h2>Daftar paket</h2><div class="table-scroll"><table><thead><tr><th>Kode / Nama</th><th>Masa aktif</th><th>Kuota</th><th>HPP</th><th>Harga jual</th><th>Status</th><th>Aksi</th><th>Cetak</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             $body .= '<tr><td><strong>' . $escape($row['code']) . '</strong><br>' . $escape($row['name']) . '</td>' .
                 '<td>' . $escape($row['validity_seconds']) . ' dtk</td><td>' . $escape($row['data_limit_bytes']) . ' byte</td>' .
                 '<td>Rp ' . $escape(number_format((float) $row['hpp_price'], 0, ',', '.')) . '</td>' .
-                '<td>Rp ' . $escape(number_format((float) $row['sell_price'], 0, ',', '.')) . '</td><td>' . $escape($row['status']) . '</td><td>' .
+                '<td>Rp ' . $escape(number_format((float) $row['sell_price'], 0, ',', '.')) . '</td><td>' . $statusBadge((string) $row['status']) . '</td><td>' .
                 '<form method="post" action="/packages/status">' . $csrf() . '<input type="hidden" name="package_id" value="' . $escape($row['id']) . '">' .
                 '<input type="hidden" name="status" value="' . ($row['status'] === 'active' ? 'inactive' : 'active') . '">' .
                 '<button class="secondary" type="submit">' . ($row['status'] === 'active' ? 'Nonaktifkan' : 'Aktifkan') . '</button></form></td></tr>';
@@ -570,7 +632,7 @@ try {
         } else {
             $body .= '<p class="muted">Tambahkan router aktif dan paket aktif terlebih dahulu.</p>';
         }
-        $body .= '<div style="overflow-x:auto"><table><thead><tr><th>Router</th><th>Paket DIMENSI MITRA</th><th>Profil MikroTik</th><th>Aksi</th><th>Cetak</th></tr></thead><tbody>';
+        $body .= '<div class="table-scroll"><table><thead><tr><th>Router</th><th>Paket DIMENSI MITRA</th><th>Profil MikroTik</th><th>Aksi</th><th>Cetak</th></tr></thead><tbody>';
         foreach ($mappings as $mapping) {
             $body .= '<tr><td>' . $escape($mapping['router_code'] . ' — ' . $mapping['router_name']) . '</td><td>' .
                 $escape($mapping['package_code'] . ' — ' . $mapping['package_name']) . '</td><td>' .
@@ -635,7 +697,15 @@ try {
         $rows = $voucherService->listRecent(100, (int) $actor['id']);
         $newCredentials = $_SESSION['_voucher_batch'] ?? [];
         unset($_SESSION['_voucher_batch']);
-        $body = '<div class="top"><div><h1>Generator Voucher</h1><p>Buat voucher pada router yang sudah memiliki pemetaan profil paket.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Generator Voucher</h1><p>Buat voucher pada router yang sudah memiliki pemetaan profil paket.</p></div></div>' . $flashHtml;
+        if ($newCredentials !== []) {
+            $body .= '<section class="panel voucher-result"><div class="top"><div><h2>Voucher berhasil dibuat</h2><p>Salin atau cetak kredensial sekarang. Password hanya ditampilkan pada halaman hasil ini.</p></div><span class="status-badge status-success">' . count($newCredentials) . ' BERHASIL</span></div>' .
+                '<div class="table-scroll"><table><thead><tr><th>Username</th><th>Password</th><th>Status</th></tr></thead><tbody>';
+            foreach ($newCredentials as $credential) {
+                $body .= '<tr><td><strong>' . $escape($credential['username'] ?? '') . '</strong></td><td><code>' . $escape($credential['password'] ?? '') . '</code></td><td>' . $statusBadge((string) ($credential['status'] ?? 'active')) . '</td></tr>';
+            }
+            $body .= '</tbody></table></div><p class="muted voucher-print-note">Simpan kredensial ini sekarang. Untuk mencetak, gunakan Ctrl+P atau perintah Print pada browser.</p></section>';
+        }
         $body .= '<section class="panel"><h2>Buat voucher</h2>';
         if ($mappings !== []) {
             $body .= '<form method="post" action="/vouchers">' . $csrf() .
@@ -652,11 +722,11 @@ try {
         } else {
             $body .= '<p class="muted">Belum ada router aktif dengan pemetaan profil paket yang dapat digunakan.</p>';
         }
-        $body .= '</section><section class="panel"><h2>Voucher terbaru</h2><div style="overflow-x:auto"><table><thead><tr><th>Username</th><th>Router</th><th>Paket / Profil</th><th>Mitra pemilik</th><th>Status</th><th>Dibuat</th></tr></thead><tbody>';
+        $body .= '</section><section class="panel"><h2>Voucher terbaru</h2><div class="table-scroll"><table><thead><tr><th>Username</th><th>Router</th><th>Paket / Profil</th><th>Mitra pemilik</th><th>Status</th><th>Dibuat</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             $body .= '<tr><td><strong>' . $escape($row['username']) . '</strong></td><td>' . $escape($row['router_code'] . ' — ' . $row['router_name']) .
                 '</td><td>' . $escape($row['package_code_snapshot'] . ' / ' . $row['router_profile_name']) . '</td><td>' .
-                $escape($row['agent_code'] ?? 'Belum ditugaskan') . '</td><td>' . $escape(strtoupper((string) $row['status'])) .
+                $escape($row['agent_code'] ?? 'Belum ditugaskan') . '</td><td>' . $statusBadge((string) $row['status']) .
                 ($row['last_error'] ? '<div class="muted">' . $escape($row['last_error']) . '</div>' : '') .
                 '</td><td>' . $escape($row['created_at']) . '</td></tr>';
         }
@@ -704,9 +774,9 @@ try {
             $totalSell += (float) $row['sell_price'];
             $totalMargin += (float) $row['margin_amount'];
         }
-        $body = '<div class="top"><div><h1>Riwayat Penjualan</h1><p>Penjualan dicatat saat sinkronisasi mendeteksi penggunaan pertama voucher.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Riwayat Penjualan</h1><p>Penjualan dicatat saat sinkronisasi mendeteksi penggunaan pertama voucher.</p></div></div>' . $flashHtml;
         $body .= '<section class="panel"><div class="grid"><div><div class="muted">Total HPP (100 terbaru)</div><div class="metric">Rp ' . $escape(number_format($totalHpp, 0, ',', '.')) . '</div></div><div><div class="muted">Total penjualan</div><div class="metric">Rp ' . $escape(number_format($totalSell, 0, ',', '.')) . '</div></div><div><div class="muted">Margin</div><div class="metric">Rp ' . $escape(number_format($totalMargin, 0, ',', '.')) . '</div></div></div></section>';
-        $body .= '<section class="panel"><div style="overflow-x:auto"><table><thead><tr><th>Waktu terdeteksi</th><th>Voucher</th><th>Router</th><th>Paket</th><th>Mitra</th><th>HPP</th><th>Harga jual</th><th>Margin</th></tr></thead><tbody>';
+        $body .= '<section class="panel"><div class="table-scroll"><table><thead><tr><th>Waktu terdeteksi</th><th>Voucher</th><th>Router</th><th>Paket</th><th>Mitra</th><th>HPP</th><th>Harga jual</th><th>Margin</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             $body .= '<tr><td>' . $escape($row['sold_at']) . '</td><td><strong>' . $escape($row['username_snapshot']) .
                 '</strong></td><td>' . $escape($row['router_code'] . ' — ' . $row['router_name']) .
@@ -728,7 +798,22 @@ try {
         $isBillingAdmin = $gate->allows((int) $actor['id'], 'invoices.manage');
         $canManagePayments = $gate->allows((int) $actor['id'], 'payments.manage');
         $invoices = $billing->listInvoicesForUser((int) $actor['id'], 150);
-        $body = '<div class="top"><div><h1>Invoice & Pembayaran</h1><p>Tagihan Mitra dihitung dari HPP penjualan yang sudah tercatat.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $outstandingTotal = 0.0;
+        $overdueCount = 0;
+        $openCount = 0;
+        foreach ($invoices as $invoiceSummary) {
+            $balance = (float) $invoiceSummary['balance_amount'];
+            if ($invoiceSummary['status'] === 'void' || $balance <= 0) continue;
+            $outstandingTotal += $balance;
+            $openCount++;
+            if ($invoiceSummary['due_at'] < gmdate('Y-m-d')) $overdueCount++;
+        }
+        $body = '<div class="top"><div><h1>Invoice & Pembayaran</h1><p>Tagihan Mitra dihitung dari HPP penjualan yang sudah tercatat.</p></div></div>' . $flashHtml;
+        $body .= '<section class="grid invoice-summary">' .
+            '<div class="panel"><div class="muted">Invoice aktif</div><div class="metric">' . $escape($openCount) . '</div><p>Belum lunas dari 150 data terbaru</p></div>' .
+            '<div class="panel"><div class="muted">Perlu perhatian</div><div class="metric">' . $escape($overdueCount) . '</div><p>Invoice melewati jatuh tempo</p></div>' .
+            '<div class="panel"><div class="muted">Sisa tagihan</div><div class="metric">Rp ' . $escape(number_format($outstandingTotal, 0, ',', '.')) . '</div><p>Akumulasi invoice aktif yang ditampilkan</p></div>' .
+            '</section>';
 
         if ($isBillingAdmin) {
             $body .= '<section class="panel"><h2>Terbitkan invoice</h2><form method="post" action="/invoices/issue">' . $csrf() .
@@ -742,14 +827,14 @@ try {
                 '<p class="muted">Invoice hanya mengambil penjualan selesai yang belum pernah diklaim invoice aktif. Nilai tagihan menggunakan HPP, bukan harga jual pelanggan.</p><button type="submit">Terbitkan invoice</button></form></section>';
         }
 
-        $body .= '<section class="panel"><h2>Daftar invoice</h2><div style="overflow-x:auto"><table><thead><tr><th>Nomor</th><th>Mitra</th><th>Periode</th><th>Total HPP</th><th>Dibayar</th><th>Sisa</th><th>Jatuh tempo</th><th>Status</th>' . ($isBillingAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
+        $body .= '<section class="panel"><h2>Daftar invoice</h2><div class="table-scroll"><table><thead><tr><th>Nomor</th><th>Mitra</th><th>Periode</th><th>Total HPP</th><th>Dibayar</th><th>Sisa</th><th>Jatuh tempo</th><th>Status</th>' . ($isBillingAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
         foreach ($invoices as $invoice) {
             $overdue = $invoice['status'] !== 'void' && (float) $invoice['balance_amount'] > 0 && $invoice['due_at'] < gmdate('Y-m-d');
-            $status = $invoice['status_display'] === 'paid' ? 'LUNAS' : ($overdue ? 'JATUH TEMPO' : strtoupper($invoice['status_display']));
+            $status = $invoice['status_display'] === 'paid' ? 'lunas' : ($overdue ? 'jatuh_tempo' : (string) $invoice['status_display']);
             $body .= '<tr><td><strong>' . $escape($invoice['invoice_number']) . '</strong></td><td>' . $escape($invoice['agent_code'] . ' — ' . $invoice['agent_name']) .
                 '</td><td>' . $escape($invoice['period_start'] . ' s/d ' . $invoice['period_end']) . '</td><td>Rp ' . $escape(number_format((float) $invoice['total_amount'], 0, ',', '.')) .
                 '</td><td>Rp ' . $escape(number_format((float) $invoice['paid_amount'], 0, ',', '.')) . '</td><td>Rp ' . $escape(number_format((float) $invoice['balance_amount'], 0, ',', '.')) .
-                '</td><td>' . $escape($invoice['due_at']) . '</td><td>' . $escape($status) . '</td>';
+                '</td><td>' . $escape($invoice['due_at']) . '</td><td>' . $statusBadge($status) . '</td>';
             if ($isBillingAdmin) {
                 $body .= '<td>' . ($invoice['status'] !== 'void' && (float) $invoice['paid_amount'] <= 0
                     ? '<form method="post" action="/invoices/void">' . $csrf() . '<input type="hidden" name="invoice_id" value="' . $escape($invoice['id']) . '">' .
@@ -785,12 +870,12 @@ try {
             }
             $body .= '</select></div><div><label>Nominal alokasi (Rp)</label><input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" required></div></div><p><button type="submit">Alokasikan</button></p></form></section>';
 
-            $body .= '<section class="panel"><h2>Riwayat pembayaran</h2><div style="overflow-x:auto"><table><thead><tr><th>ID</th><th>Mitra</th><th>Nominal</th><th>Belum dialokasikan</th><th>Referensi</th><th>Diterima</th><th>Status</th><th>Aksi</th><th>Cetak</th></tr></thead><tbody>';
+            $body .= '<section class="panel"><h2>Riwayat pembayaran</h2><div class="table-scroll"><table><thead><tr><th>ID</th><th>Mitra</th><th>Nominal</th><th>Belum dialokasikan</th><th>Referensi</th><th>Diterima</th><th>Status</th><th>Aksi</th><th>Cetak</th></tr></thead><tbody>';
             foreach ($payments as $payment) {
                 $body .= '<tr><td>#' . $escape($payment['id']) . '</td><td>' . $escape($payment['agent_code'] . ' — ' . $payment['agent_name']) .
                     '</td><td>Rp ' . $escape(number_format((float) $payment['amount'], 0, ',', '.')) . '</td><td>Rp ' .
                     $escape(number_format((float) $payment['unallocated_amount'], 0, ',', '.')) . '</td><td>' . $escape($payment['reference'] ?? '—') .
-                    '</td><td>' . $escape($payment['received_at']) . '</td><td>' . $escape(strtoupper($payment['status'])) . '</td><td>' .
+                    '</td><td>' . $escape($payment['received_at']) . '</td><td>' . $statusBadge((string) $payment['status']) . '</td><td>' .
                     ((float) $payment['unallocated_amount'] > 0 && $payment['status'] === 'confirmed'
                         ? '<form method="post" action="/payments/reverse">' . $csrf() . '<input type="hidden" name="payment_id" value="' . $escape($payment['id']) . '">' .
                             '<input name="amount" inputmode="decimal" pattern="[0-9]+(\\.[0-9]{1,2})?" value="' . $escape(number_format((float) $payment['unallocated_amount'], 2, '.', '')) . '" required>' .
@@ -804,7 +889,7 @@ try {
             foreach ($allocations as $allocation) {
                 $remaining = max(0, (float) $allocation['amount'] - (float) $allocation['reversed_amount']);
                 if ($remaining <= 0) continue;
-                $body .= '<form method="post" action="/payments/reverse-allocation" style="padding:10px 0;border-top:1px solid #edf0f5">' . $csrf() .
+                $body .= '<form method="post" action="/payments/reverse-allocation" class="bordered-list">' . $csrf() .
                     '<input type="hidden" name="allocation_id" value="' . $escape($allocation['id']) . '"><strong>Alokasi #' . $escape($allocation['id']) .
                     '</strong> · ' . $escape($allocation['invoice_number']) . ' · sisa Rp ' . $escape(number_format($remaining, 0, ',', '.')) .
                     '<div class="grid"><div><label>Nominal pembalikan</label><input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value="' . $escape(number_format($remaining, 2, '.', '')) . '" required></div>' .
@@ -883,11 +968,11 @@ try {
         $settings = $printManager->settings();
         $template = $printManager->template();
         $checked = static fn (string $value): string => $value === '1' ? ' checked' : '';
-        $body = '<div class="top"><div><h1>Kontrol Cetak</h1><p>Pengaturan cetak berlaku secara global untuk seluruh laporan.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Kontrol Cetak</h1><p>Pengaturan cetak berlaku secara global untuk seluruh laporan.</p></div></div>' . $flashHtml;
         $body .= '<section class="panel"><h2>Akses cetak global</h2><form method="post" action="/print-settings">' . $csrf() .
-            '<label><input style="width:auto" type="checkbox" name="printing_enabled" value="1"' . $checked($settings['printing_enabled']) . '> Aktifkan fitur cetak secara global</label>' .
-            '<label><input style="width:auto" type="checkbox" name="printing_superadmin_enabled" value="1"' . $checked($settings['printing_superadmin_enabled']) . '> Izinkan Superadmin mencetak</label>' .
-            '<label><input style="width:auto" type="checkbox" name="printing_mitra_enabled" value="1"' . $checked($settings['printing_mitra_enabled']) . '> Izinkan Mitra mencetak laporan miliknya</label>' .
+            '<label><input class="compact-checkbox" type="checkbox" name="printing_enabled" value="1"' . $checked($settings['printing_enabled']) . '> Aktifkan fitur cetak secara global</label>' .
+            '<label><input class="compact-checkbox" type="checkbox" name="printing_superadmin_enabled" value="1"' . $checked($settings['printing_superadmin_enabled']) . '> Izinkan Superadmin mencetak</label>' .
+            '<label><input class="compact-checkbox" type="checkbox" name="printing_mitra_enabled" value="1"' . $checked($settings['printing_mitra_enabled']) . '> Izinkan Mitra mencetak laporan miliknya</label>' .
             '<p class="muted">Jika kontrol global dimatikan, seluruh tombol dan endpoint cetak dinonaktifkan.</p><button type="submit">Simpan kontrol</button></form></section>';
         $body .= '<section class="panel"><h2>Template laporan penjualan</h2><form method="post" action="/print-settings/template">' . $csrf() .
             '<label>Nama template</label><input name="display_name" maxlength="150" required value="' . $escape($template['display_name']) . '">' .
@@ -895,8 +980,8 @@ try {
             '<div><label>Orientasi</label><select name="orientation"><option value="portrait"' . ($template['orientation'] === 'portrait' ? ' selected' : '') . '>Portrait</option><option value="landscape"' . ($template['orientation'] === 'landscape' ? ' selected' : '') . '>Landscape</option></select></div></div>' .
             '<label>Teks header</label><input name="header_text" maxlength="180" required value="' . $escape($template['header_text']) . '">' .
             '<label>Teks footer</label><input name="footer_text" maxlength="255" value="' . $escape($template['footer_text']) . '">' .
-            '<label><input style="width:auto" type="checkbox" name="show_summary" value="1"' . ((int) $template['show_summary'] === 1 ? ' checked' : '') . '> Tampilkan ringkasan keuangan</label>' .
-            '<label><input style="width:auto" type="checkbox" name="show_details" value="1"' . ((int) $template['show_details'] === 1 ? ' checked' : '') . '> Tampilkan rincian transaksi</label>' .
+            '<label><input class="compact-checkbox" type="checkbox" name="show_summary" value="1"' . ((int) $template['show_summary'] === 1 ? ' checked' : '') . '> Tampilkan ringkasan keuangan</label>' .
+            '<label><input class="compact-checkbox" type="checkbox" name="show_details" value="1"' . ((int) $template['show_details'] === 1 ? ' checked' : '') . '> Tampilkan rincian transaksi</label>' .
             '<p class="muted">Template hanya menyimpan pengaturan layout dan teks. HTML/PHP bebas tidak diizinkan.</p><button type="submit">Simpan template</button></form></section>';
         $page('Kontrol Cetak', $body);
         exit;
@@ -995,18 +1080,18 @@ try {
     if ($method === 'GET' && $path === '/monitoring') {
         AuthGuard::requirePermission($gate, 'monitoring.view');
         $snapshot = (new MonitoringService($db))->snapshot();
-        $body = '<div class="top"><div><h1>Monitoring</h1><p>Status operasional aplikasi · diperiksa ' . $escape($snapshot['checked_at']) . ' UTC</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
-        $body .= '<section class="panel"><h2>Status keseluruhan: ' . $escape(strtoupper($snapshot['overall'])) . '</h2><div class="grid">';
+        $body = '<div class="top"><div><h1>Monitoring</h1><p>Status operasional aplikasi · diperiksa ' . $escape($snapshot['checked_at']) . ' UTC</p></div></div>' . $flashHtml;
+        $body .= '<section class="panel"><h2>Status keseluruhan: ' . $statusBadge((string) $snapshot['overall']) . '</h2><div class="grid">';
         foreach ($snapshot['checks'] as $check) {
-            $body .= '<div class="panel"><div class="muted">' . $escape(strtoupper(str_replace('_', ' ', $check['key']))) . '</div><strong>' . $escape(strtoupper($check['status'])) . '</strong><p>' . $escape($check['message']) . '</p>';
+            $body .= '<div class="panel"><div class="muted">' . $escape(strtoupper(str_replace('_', ' ', $check['key']))) . '</div><strong>' . $statusBadge((string) $check['status']) . '</strong><p>' . $escape($check['message']) . '</p>';
             if (!empty($check['last_success'])) $body .= '<div class="muted">Sinkronisasi terakhir berhasil: ' . $escape($check['last_success']) . '</div>';
             if (!empty($check['last_backup_at'])) $body .= '<div class="muted">Backup terakhir: ' . $escape($check['last_backup_at']) . '</div>';
             $body .= '</div>';
         }
         $body .= '</div></section><section class="panel"><h2>Riwayat pemeriksaan</h2>';
         $history = $db->query('SELECT check_key, status, checked_at FROM monitoring_checks ORDER BY id DESC LIMIT 40')->fetchAll(PDO::FETCH_ASSOC);
-        $body .= '<div style="overflow-x:auto"><table><thead><tr><th>Komponen</th><th>Status</th><th>Waktu (UTC)</th></tr></thead><tbody>';
-        foreach ($history as $item) $body .= '<tr><td>' . $escape($item['check_key']) . '</td><td>' . $escape(strtoupper($item['status'])) . '</td><td>' . $escape($item['checked_at']) . '</td></tr>';
+        $body .= '<div class="table-scroll"><table><thead><tr><th>Komponen</th><th>Status</th><th>Waktu (UTC)</th></tr></thead><tbody>';
+        foreach ($history as $item) $body .= '<tr><td>' . $escape($item['check_key']) . '</td><td>' . $statusBadge((string) $item['status']) . '</td><td>' . $escape($item['checked_at']) . '</td></tr>';
         if ($history === []) $body .= '<tr><td colspan="3">Belum ada data monitoring.</td></tr>';
         $body .= '</tbody></table></div></section>';
         $page('Monitoring', $body);
@@ -1019,9 +1104,9 @@ try {
         $action = trim((string) ($_GET['action'] ?? ''));
         $pageNumber = max(1, (int) ($_GET['page'] ?? 1));
         $result = (new AuditLogService($db))->search($term, $action, $pageNumber, 50);
-        $body = '<div class="top"><div><h1>Audit Log</h1><p>Riwayat aktivitas penting. Data sensitif disamarkan saat ditampilkan.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>';
+        $body = '<div class="top"><div><h1>Audit Log</h1><p>Riwayat aktivitas penting. Data sensitif disamarkan saat ditampilkan.</p></div></div>';
         $body .= '<section class="panel"><form method="get" action="/audit"><div class="grid"><div><label>Cari ID, email, atau subjek</label><input name="q" maxlength="100" value="' . $escape($term) . '"></div><div><label>Action tepat</label><input name="action" maxlength="120" value="' . $escape($action) . '"></div></div><p><button type="submit">Filter</button></p></form>';
-        $body .= '<p class="muted">Total ' . $escape($result['total']) . ' aktivitas · halaman ' . $escape($result['page']) . '</p><div style="overflow-x:auto"><table><thead><tr><th>Waktu</th><th>Aktor</th><th>Aktivitas</th><th>Subjek</th><th>Metadata</th></tr></thead><tbody>';
+        $body .= '<p class="muted">Total ' . $escape($result['total']) . ' aktivitas · halaman ' . $escape($result['page']) . '</p><div class="table-scroll"><table><thead><tr><th>Waktu</th><th>Aktor</th><th>Aktivitas</th><th>Subjek</th><th>Metadata</th></tr></thead><tbody>';
         foreach ($result['rows'] as $row) {
             $metadata = json_encode($row['metadata'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
             $body .= '<tr><td>' . $escape($row['created_at']) . '</td><td>' . $escape($row['actor_email'] ?? 'System') . '</td><td>' . $escape($row['action']) . '</td><td>' . $escape(($row['subject_type'] ?? '') . ' #' . ($row['subject_id'] ?? '')) . '</td><td><code>' . $escape($metadata ?: '{}') . '</code></td></tr>';
@@ -1043,13 +1128,13 @@ try {
             'SELECT id, status, backup_file, file_size_bytes, sha256, database_name,
                 started_at, finished_at, error_message FROM backup_jobs ORDER BY id DESC LIMIT 50'
         )->fetchAll(PDO::FETCH_ASSOC);
-        $body = '<div class="top"><div><h1>Backup & Restore</h1><p>Backup database terenkripsi AES-256-GCM, dengan pemulihan melalui CLI saja.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>';
+        $body = '<div class="top"><div><h1>Backup & Restore</h1><p>Backup database terenkripsi AES-256-GCM, dengan pemulihan melalui CLI saja.</p></div></div>';
         $backupReady = (string) ($_ENV['BACKUP_DIR'] ?? '') !== '' && strlen((string) ($_ENV['BACKUP_ENCRYPTION_KEY'] ?? '')) >= 32;
         $body .= '<section class="panel"><h2>Status konfigurasi</h2><p>' . ($backupReady ? 'Variabel BACKUP_DIR dan BACKUP_ENCRYPTION_KEY tersedia.' : 'Konfigurasi backup belum lengkap. Atur BACKUP_DIR dan BACKUP_ENCRYPTION_KEY pada file environment di luar web root.') . '</p><p class="muted">Backup harus disalin ke lokasi offsite terpisah. Jangan simpan satu-satunya salinan pada VPS yang sama.</p><h3>Buat backup (terminal SSH)</h3><pre>php bin/database-backup.php --create</pre><h3>Restore (destruktif, terminal SSH)</h3><pre>php bin/database-backup.php --restore=NAMA_FILE.dmbak --database=NAMA_DATABASE --confirm</pre><p class="muted">Restore mengganti isi database target. Pastikan nama database tepat, hentikan worker aplikasi, dan lakukan backup kondisi terkini sebelum pemulihan.</p></section>';
-        $body .= '<section class="panel"><h2>Riwayat backup</h2><div style="overflow-x:auto"><table><thead><tr><th>ID</th><th>Status</th><th>File</th><th>Database</th><th>Ukuran</th><th>SHA-256</th><th>Waktu</th></tr></thead><tbody>';
+        $body .= '<section class="panel"><h2>Riwayat backup</h2><div class="table-scroll"><table><thead><tr><th>ID</th><th>Status</th><th>File</th><th>Database</th><th>Ukuran</th><th>SHA-256</th><th>Waktu</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             $size = $row['file_size_bytes'] === null ? '—' : number_format((int) $row['file_size_bytes']) . ' byte';
-            $body .= '<tr><td>' . $escape($row['id']) . '</td><td>' . $escape(strtoupper($row['status'])) . '</td><td>' . $escape($row['backup_file'] ?? '—') . '</td><td>' . $escape($row['database_name']) . '</td><td>' . $escape($size) . '</td><td><code>' . $escape($row['sha256'] ?? '—') . '</code></td><td>' . $escape($row['started_at']) . '</td></tr>';
+            $body .= '<tr><td>' . $escape($row['id']) . '</td><td>' . $statusBadge((string) $row['status']) . '</td><td>' . $escape($row['backup_file'] ?? '—') . '</td><td>' . $escape($row['database_name']) . '</td><td>' . $escape($size) . '</td><td><code>' . $escape($row['sha256'] ?? '—') . '</code></td><td>' . $escape($row['started_at']) . '</td></tr>';
             if (!empty($row['error_message'])) $body .= '<tr><td colspan="7">Kendala: ' . $escape($row['error_message']) . '</td></tr>';
         }
         if ($rows === []) $body .= '<tr><td colspan="7">Belum ada backup.</td></tr>';
@@ -1067,7 +1152,7 @@ try {
         }
         $reportService = new PublishedReportService($db);
         $reports = $reportService->listForUser((int) $actor['id'], 100);
-        $body = '<div class="top"><div><h1>Laporan</h1><p>Snapshot laporan yang diterbitkan dan tidak dapat diubah oleh Mitra.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Laporan</h1><p>Snapshot laporan yang diterbitkan dan tidak dapat diubah oleh Mitra.</p></div></div>' . $flashHtml;
         if ($canPublish) {
             $body .= '<section class="panel"><h2>Publikasikan laporan penjualan</h2><form method="post" action="/reports/publish">' . $csrf() .
                 '<div class="grid"><div><label>Mitra</label><select name="agent_id" required><option value="">Pilih Mitra</option>';
@@ -1078,7 +1163,7 @@ try {
                 '<div><label>Mulai periode</label><input type="date" name="period_start" required></div><div><label>Akhir periode</label><input type="date" name="period_end" required></div></div>' .
                 '<p><button type="submit">Terbitkan snapshot</button></p></form><p class="muted">Penerbitan ulang pada Mitra dan periode yang sama membuat revisi baru; revisi lama tetap tersimpan.</p></section>';
         }
-        $body .= '<section class="panel"><h2>Publikasi laporan</h2><div style="overflow-x:auto"><table><thead><tr><th>Judul</th><th>Mitra</th><th>Periode</th><th>Revisi</th><th>Penjualan</th><th>HPP</th><th>Harga jual</th><th>Margin</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+        $body .= '<section class="panel"><h2>Publikasi laporan</h2><div class="table-scroll"><table><thead><tr><th>Judul</th><th>Mitra</th><th>Periode</th><th>Revisi</th><th>Penjualan</th><th>HPP</th><th>Harga jual</th><th>Margin</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
         foreach ($reports as $report) {
             $snapshot = $report['snapshot'] ?? [];
             $summary = $snapshot['summary'] ?? [];
@@ -1088,7 +1173,7 @@ try {
                 '</td><td>' . $escape($summary['sales_count'] ?? '—') . '</td><td>Rp ' . $escape(number_format((float) ($summary['hpp_total'] ?? 0), 0, ',', '.')) .
                 '</td><td>Rp ' . $escape(number_format((float) ($summary['sell_total'] ?? 0), 0, ',', '.')) .
                 '</td><td>Rp ' . $escape(number_format((float) ($summary['margin_total'] ?? 0), 0, ',', '.')) .
-                '</td><td>' . $escape($status) . '</td><td>';
+                '</td><td>' . $statusBadge($status) . '</td><td>';
             if ($canPublish && $report['status'] === 'published') {
                 $body .= '<form method="post" action="/reports/withdraw">' . $csrf() .
                     '<input type="hidden" name="report_id" value="' . $escape($report['id']) . '">' .
@@ -1106,7 +1191,7 @@ try {
             }
             $body .= '</td></tr>';
             if (is_array($snapshot['sales'] ?? null) && $snapshot['sales'] !== []) {
-                $body .= '<tr><td colspan="11"><details><summary>Lihat rincian ' . $escape(count($snapshot['sales'])) . ' transaksi</summary><div style="overflow-x:auto"><table><thead><tr><th>Voucher</th><th>Paket</th><th>Waktu</th><th>HPP</th><th>Harga jual</th><th>Margin</th></tr></thead><tbody>';
+                $body .= '<tr><td colspan="11"><details><summary>Lihat rincian ' . $escape(count($snapshot['sales'])) . ' transaksi</summary><div class="table-scroll"><table><thead><tr><th>Voucher</th><th>Paket</th><th>Waktu</th><th>HPP</th><th>Harga jual</th><th>Margin</th></tr></thead><tbody>';
                 foreach ($snapshot['sales'] as $sale) {
                     $body .= '<tr><td>' . $escape($sale['voucher'] ?? '') . '</td><td>' . $escape($sale['package'] ?? '') .
                         '</td><td>' . $escape($sale['sold_at'] ?? '') . '</td><td>Rp ' . $escape(number_format((float) ($sale['hpp'] ?? 0), 0, ',', '.')) .
@@ -1191,7 +1276,7 @@ try {
             'disabled_mismatch' => 'Status aktif/nonaktif berbeda',
             'duplicate_router_username' => 'Username ganda di router',
         ];
-        $body = '<div class="top"><div><h1>Anomaly Center</h1><p>Perbedaan inventaris yang ditemukan saat rekonsiliasi. Penyelesaian di sini hanya mengubah status catatan, bukan RouterOS.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Anomaly Center</h1><p>Perbedaan inventaris yang ditemukan saat rekonsiliasi. Penyelesaian di sini hanya mengubah status catatan, bukan RouterOS.</p></div></div>' . $flashHtml;
         $body .= '<section class="grid"><div class="panel"><div class="muted">Anomali terbuka</div><div class="metric">' . $escape($counts['total_open']) . '</div></div><div class="panel"><div class="muted">Critical</div><div class="metric">' . $escape($counts['critical_open']) . '</div></div><div class="panel"><div class="muted">Warning</div><div class="metric">' . $escape($counts['warning_open']) . '</div></div></section>';
         $body .= '<section class="panel"><form method="get" action="/anomalies"><div class="grid"><div><label>Status</label><select name="status"><option value="open"' . ($status === 'open' ? ' selected' : '') . '>Terbuka</option><option value="resolved"' . ($status === 'resolved' ? ' selected' : '') . '>Selesai</option><option value="all"' . ($status === 'all' ? ' selected' : '') . '>Semua</option></select></div><div><label>Jenis anomali</label><select name="type"><option value="">Semua jenis</option>';
         foreach ($typeLabels as $key => $label) $body .= '<option value="' . $escape($key) . '"' . ($type === $key ? ' selected' : '') . '>' . $escape($label) . '</option>';
@@ -1201,8 +1286,8 @@ try {
         $body .= '<p class="muted">Ditemukan ' . $escape($result['total']) . ' catatan · halaman ' . $escape($result['page']) . '</p>';
         foreach ($result['rows'] as $row) {
             $details = json_encode($row['details'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT);
-            $body .= '<article style="border:1px solid #e5eaf2;border-radius:12px;padding:16px;margin:14px 0"><div class="top"><div><strong>#' . $escape($row['id']) . ' · ' . $escape($row['username']) . '</strong><div class="muted">' . $escape($row['router_code'] . ' — ' . $row['router_name']) . ' · Voucher SQL #' . $escape($row['voucher_id'] ?? '—') . '</div></div><strong>' . $escape(strtoupper($row['severity'])) . ' · ' . $escape(strtoupper($row['status'])) . '</strong></div>';
-            $body .= '<p>' . $escape($typeLabels[$row['anomaly_type']] ?? $row['anomaly_type']) . '</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;padding:12px;border-radius:8px">' . $escape($details ?: '{}') . '</pre>';
+            $body .= '<article class="detail-card"><div class="top"><div><strong>#' . $escape($row['id']) . ' · ' . $escape($row['username']) . '</strong><div class="muted">' . $escape($row['router_code'] . ' — ' . $row['router_name']) . ' · Voucher SQL #' . $escape($row['voucher_id'] ?? '—') . '</div></div><strong>' . $statusBadge((string) $row['severity']) . ' ' . $statusBadge((string) $row['status']) . '</strong></div>';
+            $body .= '<p>' . $escape($typeLabels[$row['anomaly_type']] ?? $row['anomaly_type']) . '</p><pre class="code-block">' . $escape($details ?: '{}') . '</pre>';
             $body .= '<div class="muted">Pertama: ' . $escape($row['first_seen_at']) . ' · Terakhir: ' . $escape($row['last_seen_at']) . ' · Kemunculan: ' . $escape($row['occurrences']) . '</div>';
             if ($row['status'] === 'open') {
                 $body .= '<form method="post" action="/anomalies/resolve">' . $csrf() . '<input type="hidden" name="anomaly_id" value="' . $escape($row['id']) . '"><label>Catatan pemeriksaan / penyelesaian (8–500 karakter)</label><input name="resolution_note" minlength="8" maxlength="500" required placeholder="Contoh: Sudah diverifikasi dan diperbaiki manual di router."><p><button class="secondary" type="submit">Tandai selesai</button></p></form>';
@@ -1249,16 +1334,16 @@ try {
             new FirstLoginSaleSyncService($db, $routerManagement)
         );
         $jobs = $center->listRecent(30);
-        $body = '<div class="top"><div><h1>Sync Center</h1><p>Antrean sinkronisasi router, status koneksi, dan rekonsiliasi penjualan pertama.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Sync Center</h1><p>Antrean sinkronisasi router, status koneksi, dan rekonsiliasi penjualan pertama.</p></div></div>' . $flashHtml;
         $body .= '<section class="panel"><div class="top"><div><h2>Sinkronisasi router</h2><p>Memeriksa koneksi router aktif dan mencocokkan counter penggunaan voucher dengan penjualan SQL.</p></div><form method="post" action="/sync/run">' . $csrf() . '<button type="submit">Jalankan sinkronisasi</button></form></div><p class="muted">Permintaan hanya membuat pekerjaan antrean. Proses berjalan melalui worker CLI, bukan di halaman web.</p></section>';
         $body .= '<section class="panel"><h2>Riwayat pekerjaan</h2>';
         if ($jobs === []) {
             $body .= '<p class="muted">Belum ada pekerjaan sinkronisasi.</p>';
         }
         foreach ($jobs as $job) {
-            $body .= '<div style="border:1px solid #e5eaf2;border-radius:12px;padding:16px;margin:12px 0"><div class="top"><div><strong>Pekerjaan #' . $escape($job['id']) . '</strong><div class="muted">' . $escape($job['created_at']) . ' · ' . $escape($job['requested_by_email'] ?? 'Terjadwal') . '</div></div><strong>' . $escape(strtoupper($job['status'])) . '</strong></div><p>Router selesai: ' . $escape($job['completed_routers']) . ' / ' . $escape($job['total_routers']) . ' · Gagal: ' . $escape($job['failed_routers']) . '</p>';
+            $body .= '<div class="job-card"><div class="top"><div><strong>Pekerjaan #' . $escape($job['id']) . '</strong><div class="muted">' . $escape($job['created_at']) . ' · ' . $escape($job['requested_by_email'] ?? 'Terjadwal') . '</div></div><strong>' . $statusBadge((string) $job['status']) . '</div><p>Router selesai: ' . $escape($job['completed_routers']) . ' / ' . $escape($job['total_routers']) . ' · Gagal: ' . $escape($job['failed_routers']) . '</p>';
             foreach ($job['items'] as $item) {
-                $body .= '<div style="padding:10px 0;border-top:1px solid #eef1f6"><strong>' . $escape($item['router_code'] . ' — ' . $item['router_name']) . '</strong> · ' . $escape($item['status']);
+                $body .= '<div class="job-item"><strong>' . $escape($item['router_code'] . ' — ' . $item['router_name']) . '</strong> · ' . $statusBadge((string) $item['status']);
                 if ($item['status'] === 'completed') {
                     $body .= '<div class="muted">Voucher terdeteksi: ' . $escape($item['observed_vouchers']) . ' · Penjualan baru: ' . $escape($item['new_sales']) . ' · Sudah tercatat: ' . $escape($item['existing_sales']) . '</div>';
                 }
@@ -1285,5 +1370,5 @@ try {
         ($status === 403 ? 'Anda tidak memiliki izin untuk membuka halaman ini.' :
         ($status === 419 ? 'Sesi atau token keamanan tidak valid. Muat ulang halaman.' :
         'Permintaan tidak dapat diproses. Periksa input atau konfigurasi aplikasi.'));
-    echo '<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Permintaan gagal</title><body style="font:16px system-ui;background:#f4f7fb;padding:40px"><h1>' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</h1><a href="/login">Login</a></body></html>';
+    echo '<!doctype html><html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Permintaan gagal</title><body class="error-page"><h1>' . htmlspecialchars($message, ENT_QUOTES, 'UTF-8') . '</h1><a href="/login">Login</a></body></html>';
 }
