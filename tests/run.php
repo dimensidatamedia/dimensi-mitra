@@ -13,7 +13,7 @@ use App\Routers\RouterOsApiClient;
 
 $tests = 0;
 $legacyChallenge = '0123456789abcdef0123456789abcdef';
-$expectedLegacyResponse = '00' . md5("\\x00" . 'router-password' . hex2bin($legacyChallenge));
+$expectedLegacyResponse = '00' . md5("\x00" . 'router-password' . hex2bin($legacyChallenge));
 $assert(
     RouterOsCompatibility::legacyLoginResponse('router-password', $legacyChallenge) === $expectedLegacyResponse,
     'RouterOS legacy challenge response uses the v6 pre-6.43 algorithm'
