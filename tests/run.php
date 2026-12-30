@@ -52,6 +52,10 @@ $assert(RouterOsCompatibility::hasUsage('0s', 1, 0), 'traffic counter triggers u
 $assert(RouterOsCompatibility::hasUsage('1s', 0, 0), 'positive uptime triggers usage');
 $assert(!RouterOsCompatibility::hasUsage('invalid', -1, 'not-a-counter'), 'invalid usage data does not create a false positive');
 
+$profileInventoryMethod = new ReflectionMethod(RouterOsApiClient::class, 'listHotspotProfiles');
+$assert($profileInventoryMethod->isPublic(), 'RouterOS profile inventory is exposed as a read-only client operation');
+$assert((new ReflectionMethod(RouterOsApiClient::class, 'listDimensiVoucherInventory'))->isPublic(), 'RouterOS voucher inventory read operation remains available');
+
 $apiClient = (new ReflectionClass(RouterOsApiClient::class))->newInstanceWithoutConstructor();
 $encodeLength = new ReflectionMethod(RouterOsApiClient::class, 'encodeLength');
 $lengthCases = [
