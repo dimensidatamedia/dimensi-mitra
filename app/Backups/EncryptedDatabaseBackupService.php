@@ -142,7 +142,8 @@ final class EncryptedDatabaseBackupService
 
     private function processEnvironment(): array
     {
-        $env = [];
+        $env = getenv();
+        if (!is_array($env)) $env = [];
         foreach ($_SERVER as $key => $value) if (is_string($value)) $env[$key] = $value;
         foreach ($_ENV as $key => $value) if (is_string($value)) $env[$key] = $value;
         $env['MYSQL_PWD'] = (string) $this->database['password'];
@@ -151,6 +152,15 @@ final class EncryptedDatabaseBackupService
 
     private function command(string $binary): array
     {
+        if ($binary === 'mariadb-dump') {
+            foreach (['/usr/bin/mariadb-dump', '/usr/local/bin/mariadb-dump', '/usr/bin/mysqldump'] as $candidate) {
+                if (is_executable($candidate)) { $binary = $candidate; break; }
+            }
+        } elseif ($binary === 'mariadb') {
+            foreach (['/usr/bin/mariadb', '/usr/local/bin/mariadb', '/usr/bin/mysql'] as $candidate) {
+                if (is_executable($candidate)) { $binary = $candidate; break; }
+            }
+        }
         return [
             $binary,
             '--host=' . $this->database['host'],
