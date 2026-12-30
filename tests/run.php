@@ -12,6 +12,13 @@ use App\Routers\RouterOsCompatibility;
 use App\Routers\RouterOsApiClient;
 
 $tests = 0;
+$assert = static function (bool $condition, string $message) use (&$tests): void {
+    $tests++;
+    if (!$condition) {
+        throw new RuntimeException('Test failed: ' . $message);
+    }
+};
+
 $legacyChallenge = '0123456789abcdef0123456789abcdef';
 $expectedLegacyResponse = '00' . md5("\x00" . 'router-password' . hex2bin($legacyChallenge));
 $assert(
@@ -97,12 +104,7 @@ try {
 }
 $assert($invalidLengthRejected, 'negative RouterOS API word length is rejected');
 
-$assert = static function (bool $condition, string $message) use (&$tests): void {
-    $tests++;
-    if (!$condition) {
-        throw new RuntimeException('Test failed: ' . $message);
-    }
-};
+
 
 $_ENV['APP_KEY'] = str_repeat('test-key-', 8);
 $secret = 'router-api-password-for-test';
