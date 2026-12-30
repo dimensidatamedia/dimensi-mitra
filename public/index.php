@@ -379,7 +379,7 @@ try {
                 '</td><td>' . $escape($row['agent_name'] ?? '-') . '</td><td>' . $escape($row['status']) .
                 (!empty($row['last_connected_at']) ? '<br><span class="muted">Terhubung: ' . $escape($row['last_connected_at']) . '</span>' : '') . '</td>';
             if ($isAdmin) {
-                $body .= '<td><a class="button secondary" class="inline-action mb-8" href="/routers/monitor?router_id=' . $escape($row['id']) . '">Monitoring</a>' .
+                $body .= '<td><a class="button secondary inline-action mb-8" href="/routers/monitor?router_id=' . $escape($row['id']) . '">Monitoring</a>' .
                     '<form method="post" action="/routers/test" class="mb-8">' . $csrf() .
                     '<input type="hidden" name="router_id" value="' . $escape($row['id']) . '">' .
                     '<button class="secondary" type="submit">Tes koneksi</button></form>' .
