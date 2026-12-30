@@ -7,6 +7,9 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 use App\Billing\BillingService;
 use App\Reports\PublishedReportService;
 use App\Printing\PrintManagementService;
+use App\Audit\AuditLogService;
+use App\Monitoring\MonitoringService;
+use App\Backups\EncryptedDatabaseBackupService;
 $dsn = getenv('TEST_DB_DSN');
 if (!$dsn) {
     fwrite(STDOUT, "Skipped billing integration checks (TEST_DB_DSN is not set).\n");
@@ -179,5 +182,43 @@ $itemCount = (int) $db->query('SELECT COUNT(*) FROM invoice_items WHERE sale_id 
 $claimCount = (int) $db->query('SELECT COUNT(*) FROM invoice_sale_claims WHERE sale_id = ' . $saleId)->fetchColumn();
 $activeClaims = (int) $db->query('SELECT COUNT(*) FROM invoice_sale_claims WHERE sale_id = ' . $saleId . ' AND released_at IS NULL')->fetchColumn();
 $assert($itemCount === 2 && $claimCount === 2 && $activeClaims === 1, 'void history is retained and exactly one active claim remains');
+
+$auditInsert = $db->prepare(
+    'INSERT INTO audit_logs (actor_user_id, action, subject_type, subject_id, metadata_json, created_at)
+     VALUES (:actor, :action, :type, :subject, :metadata, UTC_TIMESTAMP())'
+);
+$auditInsert->execute([
+    'actor' => $adminId,
+    'action' => 'integration.audit_redaction',
+    'type' => 'test',
+    'subject' => 'audit-redaction',
+    'metadata' => json_encode(['password' => 'never-show-this', 'safe_value' => 'visible', 'nested' => ['api_token' => 'hidden']]),
+]);
+$auditResult = (new AuditLogService($db))->search('audit-redaction', 'integration.audit_redaction', 1, 10);
+$assert(count($auditResult['rows']) === 1, 'audit search filters action and subject');
+$assert($auditResult['rows'][0]['metadata']['password'] === '[REDACTED]', 'audit viewer redacts password metadata');
+$assert($auditResult['rows'][0]['metadata']['nested']['api_token'] === '[REDACTED]', 'audit viewer recursively redacts API tokens');
+$assert($auditResult['rows'][0]['metadata']['safe_value'] === 'visible', 'audit viewer preserves safe metadata');
+
+$monitoring = new MonitoringService($db);
+$monitoringSnapshot = $monitoring->snapshot();
+$assert(in_array($monitoringSnapshot['overall'], ['ok', 'warning', 'critical'], true), 'monitoring reports a valid overall health state');
+$checkRows = (int) $db->query('SELECT COUNT(*) FROM monitoring_checks')->fetchColumn();
+$assert($checkRows >= 4, 'monitoring persists component check history');
+
+$backupKeyRejected = false;
+try {
+    new EncryptedDatabaseBackupService($db, ['database' => 'test_db'], sys_get_temp_dir() . '/dimensi-test-backups', 'short');
+} catch (RuntimeException) {
+    $backupKeyRejected = true;
+}
+$assert($backupKeyRejected, 'backup service rejects a weak encryption key');
+$publicBackupRejected = false;
+try {
+    new EncryptedDatabaseBackupService($db, ['database' => 'test_db'], dirname(__DIR__) . '/public/test-backups', str_repeat('backup-test-key-', 3));
+} catch (RuntimeException) {
+    $publicBackupRejected = true;
+}
+$assert($publicBackupRejected, 'backup service rejects backup directories inside public web root');
 
 fwrite(STDOUT, "Passed {$tests} billing integration checks.\n");
