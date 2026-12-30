@@ -74,12 +74,65 @@ try {
     $users = new UserManagementService($db);
 
     $escape = static fn (mixed $value): string => htmlspecialchars((string) $value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-    $page = static function (string $title, string $body) use ($app, $escape): void {
+    $page = static function (string $title, string $body) use ($app, $escape, $gate, $path): void {
         header('Content-Type: text/html; charset=utf-8');
         $name = $escape($app['config']['app']['name']);
         $safeTitle = $escape($title);
-        echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' . $safeTitle . ' · ' . $name . '</title>';
-        echo '<link rel="stylesheet" href="/assets/app.css?v=1"></head><body><main class="shell"><div class="top"><div class="brand">' . $name . '</div></div>' . $body . '</main></body></html>';
+        $currentUser = AuthGuard::user();
+        echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f5f7fb"><title>' . $safeTitle . ' · ' . $name . '</title>';
+        echo '<link rel="stylesheet" href="/assets/app.css?v=2"></head><body>';
+        if ($currentUser === null) {
+            echo '<main class="shell shell-auth"><div class="auth-brand"><span class="brand-mark">DM</span><span>' . $name . '</span></div>' . $body . '</main>';
+        } else {
+            $groups = [
+                'UTAMA' => [
+                    ['/dashboard', 'Dashboard', ['dashboard.view']],
+                ],
+                'OPERASIONAL' => [
+                    ['/accounts', 'Manajemen akun', ['users.view', 'agents.view']],
+                    ['/routers', 'Router MikroTik', ['routers.manage', 'routers.view']],
+                    ['/packages', 'Paket Hotspot', ['packages.manage']],
+                    ['/vouchers', 'Voucher Hotspot', ['vouchers.manage']],
+                    ['/sales', 'Penjualan', ['sales.view']],
+                ],
+                'SISTEM' => [
+                    ['/sync', 'Sync Center', ['sync.run']],
+                    ['/anomalies', 'Anomaly Center', ['sync.anomalies.manage']],
+                    ['/invoices', 'Invoice & Pembayaran', ['invoices.view']],
+                    ['/reports', 'Laporan', ['reports.view', 'reports.publish']],
+                    ['/print-settings', 'Kontrol Cetak', ['printing.manage']],
+                ],
+                'ADMINISTRASI' => [
+                    ['/monitoring', 'Monitoring', ['monitoring.view']],
+                    ['/audit', 'Audit Log', ['audit.view']],
+                    ['/backups', 'Backup & Restore', ['backups.manage']],
+                ],
+            ];
+            echo '<div class="app-frame"><aside class="sidebar"><a class="sidebar-brand" href="/dashboard"><span class="brand-mark">DM</span><span><strong>' . $name . '</strong><small>MITRA MANAGEMENT</small></span></a><nav class="sidebar-nav" aria-label="Navigasi utama">';
+            foreach ($groups as $groupName => $items) {
+                $groupLinks = '';
+                foreach ($items as [$href, $label, $permissions]) {
+                    $allowed = false;
+                    foreach ($permissions as $permission) {
+                        if ($gate->allows((int) $currentUser['id'], $permission)) {
+                            $allowed = true;
+                            break;
+                        }
+                    }
+                    if (!$allowed) {
+                        continue;
+                    }
+                    $active = $path === $href ? ' aria-current="page"' : '';
+                    $activeClass = $path === $href ? ' is-active' : '';
+                    $groupLinks .= '<a class="nav-link' . $activeClass . '" href="' . $href . '"' . $active . '><span class="nav-indicator"></span><span>' . $escape($label) . '</span></a>';
+                }
+                if ($groupLinks !== '') {
+                    echo '<div class="nav-group"><div class="nav-heading">' . $escape($groupName) . '</div>' . $groupLinks . '</div>';
+                }
+            }
+            echo '</nav><div class="sidebar-footer"><div class="sidebar-user"><span class="user-avatar">' . $escape(mb_strtoupper(mb_substr((string) $currentUser['name'], 0, 1))) . '</span><span class="user-meta"><strong>' . $escape($currentUser['name']) . '</strong><small>' . $escape($currentUser['email']) . '</small></span></div><form method="post" action="/logout"><input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '"><button class="logout-button" type="submit">Keluar dari aplikasi</button></form></div></aside><div class="app-main"><header class="app-topbar"><div><span class="topbar-caption">DIMENSI MITRA / WORKSPACE</span><strong>' . $safeTitle . '</strong></div><span class="topbar-status"><span></span> Sistem aktif</span></header><main class="content-area">' . $body . '</main></div></div>';
+        }
+        echo '</body></html>';
     };
     $csrf = static fn (): string => '<input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '">';
     $flash = $_SESSION['_flash'] ?? null;
