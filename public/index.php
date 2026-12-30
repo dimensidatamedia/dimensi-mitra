@@ -240,6 +240,118 @@ try {
         exit;
     }
 
+    if ($method === 'GET' && $path === '/routers') {
+        $user = AuthGuard::requireAuthenticated();
+        $isAdmin = $gate->allows((int) $user['id'], 'routers.manage');
+        if (!$isAdmin && !$gate->allows((int) $user['id'], 'routers.view')) {
+            http_response_code(403);
+            throw new RuntimeException('Permission denied.');
+        }
+
+        $routerService = new \\App\\Routers\\RouterManagementService($db);
+        if ($isAdmin) {
+            $rows = $routerService->list();
+        } else {
+            $agentQuery = $db->prepare("SELECT id FROM agents WHERE user_id = :user AND status = 'active' AND deleted_at IS NULL");
+            $agentQuery->execute(['user' => $user['id']]);
+            $agentId = $agentQuery->fetchColumn();
+            $rows = $agentId === false ? [] : $routerService->listForAgent((int) $agentId);
+        }
+
+        $body = '<div class="top"><div><h1>Router MikroTik</h1><p>Router yang terhubung melalui jaringan VPN privat.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        if ($isAdmin) {
+            $body .= '<section class="panel"><h2>Tambah router</h2><form method="post" action="/routers">' . $csrf() .
+                '<div class="grid"><div><label>Kode router</label><input name="code" maxlength="40" pattern="[A-Za-z0-9_-]{3,40}" required></div>' .
+                '<div><label>Nama router</label><input name="name" maxlength="120" required></div>' .
+                '<div><label>Versi RouterOS</label><select name="version"><option value="unknown">Belum diketahui</option><option value="v6">RouterOS v6</option><option value="v7">RouterOS v7</option></select></div>' .
+                '<div><label>IP privat VPN</label><input name="address" placeholder="10.10.0.2" required></div>' .
+                '<div><label>Mode API</label><select name="tls"><option value="0">API tanpa TLS (8728 melalui VPN)</option><option value="1">API TLS (8729)</option></select></div>' .
+                '<div><label>Username API</label><input name="username" maxlength="128" required></div>' .
+                '<div><label>Password API</label><input type="password" name="password" maxlength="1024" autocomplete="new-password" required></div></div>' .
+                '<p class="muted">Kredensial disimpan terenkripsi. Jangan gunakan IP publik; endpoint wajib IP privat/VPN.</p><button type="submit">Simpan router</button></form></section>';
+        }
+
+        $body .= '<section class="panel"><h2>Daftar router</h2><div style="overflow-x:auto"><table><thead><tr><th>Kode / Nama</th><th>Endpoint VPN</th><th>Versi</th><th>Mitra</th><th>Status</th>' . ($isAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
+        foreach ($rows as $row) {
+            $body .= '<tr><td><strong>' . $escape($row['code']) . '</strong><br>' . $escape($row['name']) . '</td><td>' .
+                $escape($row['vpn_address']) . ':' . $escape($row['api_port'] ?? '-') . '</td><td>' . $escape($row['routeros_version']) .
+                '</td><td>' . $escape($row['agent_name'] ?? '-') . '</td><td>' . $escape($row['status']) . '</td>';
+            if ($isAdmin) {
+                $body .= '<td><form method="post" action="/routers/status">' . $csrf() .
+                    '<input type="hidden" name="router_id" value="' . $escape($row['id']) . '">' .
+                    '<select name="status"><option value="active">Aktif</option><option value="inactive">Nonaktif</option><option value="maintenance">Maintenance</option></select>' .
+                    '<button class="secondary" type="submit">Ubah</button></form>';
+                if (empty($row['agent_id'])) {
+                    $agents = $db->query("SELECT id, code, display_name FROM agents WHERE status = 'active' AND deleted_at IS NULL ORDER BY display_name")->fetchAll(PDO::FETCH_ASSOC);
+                    if ($agents !== []) {
+                        $body .= '<form method="post" action="/routers/assign" style="margin-top:8px">' . $csrf() .
+                            '<input type="hidden" name="router_id" value="' . $escape($row['id']) . '"><select name="agent_id" required><option value="">Pilih Mitra</option>';
+                        foreach ($agents as $agent) {
+                            $body .= '<option value="' . $escape($agent['id']) . '">' . $escape($agent['code'] . ' — ' . $agent['display_name']) . '</option>';
+                        }
+                        $body .= '</select><button class="secondary" type="submit">Tugaskan</button></form>';
+                    }
+                } else {
+                    $body .= '<form method="post" action="/routers/unassign" style="margin-top:8px">' . $csrf() .
+                        '<input type="hidden" name="router_id" value="' . $escape($row['id']) . '"><button class="secondary" type="submit">Akhiri penugasan</button></form>';
+                }
+                $body .= '</td>';
+            }
+            $body .= '</tr>';
+        }
+        if ($rows === []) $body .= '<tr><td colspan="6">Belum ada router yang ditugaskan.</td></tr>';
+        $body .= '</tbody></table></div></section>';
+        $page('Router MikroTik', $body);
+        exit;
+    }
+
+    if ($method === 'POST' && in_array($path, ['/routers', '/routers/status', '/routers/assign', '/routers/unassign'], true)) {
+        $actor = AuthGuard::requirePermission($gate, 'routers.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+
+        $routerService = new \\App\\Routers\\RouterManagementService($db);
+        if ($path === '/routers') {
+            $routerId = $routerService->create([
+                'code' => $_POST['code'] ?? '',
+                'name' => $_POST['name'] ?? '',
+                'version' => $_POST['version'] ?? 'unknown',
+                'address' => $_POST['address'] ?? '',
+                'tls' => $_POST['tls'] ?? false,
+                'port' => ($_POST['tls'] ?? '0') === '1' ? 8729 : 8728,
+                'username' => $_POST['username'] ?? '',
+                'password' => $_POST['password'] ?? '',
+            ], (int) $actor['id']);
+            $audit->record((int) $actor['id'], 'router.created', 'router', (string) $routerId);
+            $_SESSION['_flash'] = 'Router berhasil ditambahkan.';
+        } elseif ($path === '/routers/status') {
+            $routerId = filter_var($_POST['router_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$routerId) throw new RuntimeException('Router tidak valid.');
+            $status = (string) ($_POST['status'] ?? '');
+            $routerService->setStatus((int) $routerId, $status);
+            $audit->record((int) $actor['id'], 'router.status_changed', 'router', (string) $routerId, ['status' => $status]);
+            $_SESSION['_flash'] = 'Status router diperbarui.';
+        } elseif ($path === '/routers/assign') {
+            $routerId = filter_var($_POST['router_id'] ?? null, FILTER_VALIDATE_INT);
+            $agentId = filter_var($_POST['agent_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$routerId || !$agentId) throw new RuntimeException('Router atau Mitra tidak valid.');
+            $routerService->assignAgent((int) $routerId, (int) $agentId, (int) $actor['id']);
+            $audit->record((int) $actor['id'], 'router.agent_assigned', 'router', (string) $routerId, ['agent_id' => (int) $agentId]);
+            $_SESSION['_flash'] = 'Router berhasil ditugaskan kepada Mitra.';
+        } else {
+            $routerId = filter_var($_POST['router_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$routerId) throw new RuntimeException('Router tidak valid.');
+            $routerService->endAssignment((int) $routerId, (int) $actor['id']);
+            $audit->record((int) $actor['id'], 'router.agent_unassigned', 'router', (string) $routerId);
+            $_SESSION['_flash'] = 'Penugasan router diakhiri.';
+        }
+
+        header('Location: /routers', true, 303);
+        exit;
+    }
+
     http_response_code(404);
     $page('Tidak ditemukan', '<section class="panel"><h1>Halaman tidak ditemukan</h1><p>Alamat yang diminta tidak tersedia.</p><a class="button" href="/">Kembali</a></section>');
 } catch (Throwable $exception) {
