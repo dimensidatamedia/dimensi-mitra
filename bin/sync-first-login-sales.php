@@ -2,9 +2,9 @@
 
 declare(strict_types=1);
 
-use App\\Core\\Database;
-use App\\Routers\\RouterManagementService;
-use App\\Sales\\FirstLoginSaleSyncService;
+use App\Core\Database;
+use App\Routers\RouterManagementService;
+use App\Sales\FirstLoginSaleSyncService;
 
 if (PHP_SAPI !== 'cli') {
     http_response_code(404);
