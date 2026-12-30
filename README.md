@@ -11,7 +11,7 @@ SaaS platform for managing MikroTik Hotspot vouchers, partner operations, sales,
 
 ## Project status
 
-The repository is being initialized. This branch contains the application foundation only; database migrations and business modules will be added after schema validation.
+The feature branch contains the PHP application foundation, authentication baseline, Superadmin/Mitra account management, and the first RouterOS inventory module. The router module stores VPN-only endpoints, encrypts API credentials, and maintains Mitra assignment history. Database migrations are not yet executed; RouterOS API connectivity has not yet been implemented or tested.
 
 ## Requirements
 
