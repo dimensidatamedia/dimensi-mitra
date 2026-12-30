@@ -130,7 +130,7 @@ try {
                     echo '<div class="nav-group"><div class="nav-heading">' . $escape($groupName) . '</div>' . $groupLinks . '</div>';
                 }
             }
-            echo '</nav><div class="sidebar-footer"><div class="sidebar-user"><span class="user-avatar">' . $escape(mb_strtoupper(mb_substr((string) $currentUser['name'], 0, 1))) . '</span><span class="user-meta"><strong>' . $escape($currentUser['name']) . '</strong><small>' . $escape($currentUser['email']) . '</small></span></div><form method="post" action="/logout"><input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '"><button class="logout-button" type="submit">Keluar dari aplikasi</button></form></div></aside><div class="app-main"><header class="app-topbar"><div><span class="topbar-caption">DIMENSI MITRA / WORKSPACE</span><strong>' . $safeTitle . '</strong></div><span class="topbar-status"><span></span> Sistem aktif</span></header><main class="content-area">' . $body . '</main></div></div>';
+            echo '</nav><div class="sidebar-footer"><div class="sidebar-user"><span class="user-avatar">' . $escape(strtoupper(substr((string) $currentUser['name'], 0, 1))) . '</span><span class="user-meta"><strong>' . $escape($currentUser['name']) . '</strong><small>' . $escape($currentUser['email']) . '</small></span></div><form method="post" action="/logout"><input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '"><button class="logout-button" type="submit">Keluar dari aplikasi</button></form></div></aside><div class="app-main"><header class="app-topbar"><div><span class="topbar-caption">DIMENSI MITRA / WORKSPACE</span><strong>' . $safeTitle . '</strong></div><span class="topbar-status"><span></span> Sistem aktif</span></header><main class="content-area">' . $body . '</main></div></div>';
         }
         echo '</body></html>';
     };
@@ -190,7 +190,7 @@ try {
         $roleQuery = $db->prepare('SELECT GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR ", ") FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :id');
         $roleQuery->execute(['id' => $user['id']]);
         $roles = (string) ($roleQuery->fetchColumn() ?: 'Pengguna');
-        $body = '<div class="top"><div><h1>Dashboard</h1><p>Selamat datang, ' . $escape($user['name']) . '.</p></div><form method="post" action="/logout">' . $csrf() . '<button class="secondary" type="submit">Keluar</button></form></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Dashboard</h1><p>Selamat datang, ' . $escape($user['name']) . '.</p></div></div>' . $flashHtml;
         $body .= '<section class="grid"><div class="panel"><div class="muted">Akun</div><div style="font-weight:750">' . $escape($user['name']) . '</div><p>' . $escape($user['email']) . '</p></div><div class="panel"><div class="muted">Hak akses</div><div style="font-weight:750">' . $escape($roles) . '</div><p>Kontrol akses berbasis role dan permission.</p></div></section>';
         if ($gate->allows((int) $user['id'], 'users.view') || $gate->allows((int) $user['id'], 'agents.view')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Manajemen akun</h2><p>Kelola akun platform dan profil Mitra.</p></div><a class="button" href="/accounts">Buka akun</a></div></section>';
