@@ -55,10 +55,7 @@ final class BillingService
             $params['user'] = $userId;
         }
         $sql = "SELECT i.*, a.code AS agent_code, a.display_name AS agent_name,
-                    COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa
-                        LEFT JOIN (SELECT allocation_id, SUM(amount) AS reversed FROM payment_allocation_reversals GROUP BY allocation_id) ar
-                        ON ar.allocation_id = pa.id
-                        WHERE pa.invoice_id = i.id), 0)
+                    COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa WHERE pa.invoice_id = i.id), 0)
                     - COALESCE((SELECT SUM(ar.amount) FROM payment_allocation_reversals ar
                         JOIN payment_allocations pa2 ON pa2.id = ar.allocation_id WHERE pa2.invoice_id = i.id), 0) AS paid_amount
                 FROM invoices i JOIN agents a ON a.id = i.agent_id" . $where .
@@ -79,6 +76,21 @@ final class BillingService
     public function listAgents(): array
     {
         return $this->db->query("SELECT id, code, display_name FROM agents WHERE status = 'active' AND deleted_at IS NULL ORDER BY display_name")->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function listAllocations(int $limit = 100): array
+    {
+        $limit = max(1, min(200, $limit));
+        return $this->db->query(
+            "SELECT pa.id, pa.payment_id, pa.invoice_id, pa.amount, pa.allocated_at,
+                COALESCE((SELECT SUM(ar.amount) FROM payment_allocation_reversals ar WHERE ar.allocation_id = pa.id), 0) AS reversed_amount,
+                p.agent_id, p.reference, i.invoice_number, a.code AS agent_code
+             FROM payment_allocations pa
+             JOIN payments p ON p.id = pa.payment_id
+             JOIN invoices i ON i.id = pa.invoice_id
+             JOIN agents a ON a.id = p.agent_id
+             ORDER BY pa.allocated_at DESC, pa.id DESC LIMIT " . $limit
+        )->fetchAll(PDO::FETCH_ASSOC);
     }
 
     public function listPayments(int $limit = 100): array
