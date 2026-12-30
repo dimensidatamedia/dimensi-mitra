@@ -12,6 +12,20 @@ use App\Routers\RouterOsCompatibility;
 use App\Routers\RouterOsApiClient;
 
 $tests = 0;
+$legacyChallenge = '0123456789abcdef0123456789abcdef';
+$expectedLegacyResponse = '00' . md5("\\x00" . 'router-password' . hex2bin($legacyChallenge));
+$assert(
+    RouterOsCompatibility::legacyLoginResponse('router-password', $legacyChallenge) === $expectedLegacyResponse,
+    'RouterOS legacy challenge response uses the v6 pre-6.43 algorithm'
+);
+$invalidChallengeRejected = false;
+try {
+    RouterOsCompatibility::legacyLoginResponse('router-password', 'not-hex');
+} catch (RuntimeException) {
+    $invalidChallengeRejected = true;
+}
+$assert($invalidChallengeRejected, 'invalid RouterOS legacy challenge is rejected');
+
 $routerV6 = RouterOsCompatibility::parseVersion('6.49.18 (stable)');
 $assert($routerV6 === ['major' => 6, 'minor' => 49, 'patch' => 18, 'family' => 'v6'], 'RouterOS 6 version parsing');
 $routerV7 = RouterOsCompatibility::parseVersion('7.16.2 (stable)');
