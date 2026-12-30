@@ -109,3 +109,72 @@ form{min-width:0}form p:last-child{margin-bottom:0}.panel form button{margin-top
 .module-card p{margin:7px 0 0;font-size:12px}
 .module-card .button{flex:0 0 auto}
 @media(max-width:640px){.module-grid{grid-template-columns:1fr;gap:10px}.module-card{min-height:0;padding:15px}.module-card .top{align-items:flex-start;flex-direction:row}.module-card .button{padding:8px 10px;font-size:11px}}
+
+/* Module pages: forms, data tables, operational panels */
+.content-area>.top{padding:2px 0 4px}
+.content-area>.top h1{font-size:clamp(24px,2.5vw,29px)}
+.content-area>.top p{max-width:760px;margin-top:7px;font-size:13px}
+.content-area>.panel{margin-bottom:16px}
+.panel>h2{display:flex;align-items:center;gap:9px;margin:0 0 16px;font-size:16px}
+.panel>h2:only-child{margin-bottom:0}
+.panel>h3{margin:20px 0 8px;font-size:13px}
+.panel form{display:block}
+.panel form>.grid{align-items:end;gap:14px 16px;margin:4px 0 14px}
+.panel form>.grid>div{min-width:0}
+.panel form label{margin:0 0 6px;font-size:11px;font-weight:750;letter-spacing:.015em;color:#53627a}
+.panel form input:not([type=checkbox]):not([type=radio]),.panel form select,.panel form textarea{background:#fcfdff}
+.panel form input:hover,.panel form select:hover,.panel form textarea:hover{border-color:#b9c6d8}
+.panel form p{margin:12px 0 0}
+.panel form p.muted{margin:10px 0 14px}
+.panel form button{min-height:39px}
+.panel form button.secondary{margin-top:0}
+.panel form .grid+button{margin-top:4px}
+.table-scroll{margin-top:12px;border:1px solid var(--line);border-radius:12px;background:#fff;overscroll-behavior-x:contain}
+.table-scroll table{min-width:680px}
+.table-wrap{background:#fff;overscroll-behavior-x:contain}
+table{font-variant-numeric:tabular-nums}
+th{position:sticky;top:0;z-index:1;padding-top:13px;padding-bottom:13px}
+td{max-width:360px;overflow-wrap:anywhere}
+td strong{color:#263751}
+td .muted{display:inline-block;margin-top:3px;line-height:1.5}
+td form{margin:0}
+td form button{min-height:31px;padding:6px 10px;font-size:11px}
+td .button{min-height:31px;padding:6px 10px;font-size:11px}
+td code,pre,code{font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace}
+td code{font-size:11px;overflow-wrap:anywhere}
+pre{max-width:100%;overflow:auto;padding:14px 16px;border:1px solid #e3e9f2;border-radius:10px;background:#f7f9fc;color:#33435c;font-size:12px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+.panel>.grid{gap:12px}
+.panel>.grid>.panel{padding:16px 18px;border-radius:12px;box-shadow:none;background:#fbfcff}
+.panel>.grid>.panel .muted{font-size:10px;font-weight:750;letter-spacing:.07em}
+.panel>.grid>.panel strong{display:inline-block;margin-top:6px;font-size:14px}
+.metric{font-size:clamp(26px,3vw,34px);line-height:1.2}
+.detail-card{box-shadow:0 2px 8px #15294b06}
+.detail-card>.top{margin-bottom:10px}
+.detail-card .actions{margin-top:12px}
+.job-card{padding:16px 18px}
+.job-card>.top{align-items:center;margin-bottom:8px}
+.job-card>.top strong:last-child{padding:5px 9px;border:1px solid #e1e8f2;border-radius:8px;background:#f6f8fc;color:#40516b;font-size:10px;letter-spacing:.04em}
+.job-item{display:flex;flex-wrap:wrap;align-items:baseline;gap:5px 8px}
+.job-item>.muted{flex-basis:100%;margin-top:2px}
+.bordered-list:first-child{border-top:0}
+.actions form{margin:0}
+.actions button{min-height:34px;padding:7px 11px;font-size:11px}
+.module-card .top>div{flex:1}
+.module-card .top>.button{flex:0 0 auto}
+.error-page{color:var(--ink)}
+.error-page pre{margin-top:12px}
+@media(max-width:760px){
+ .panel form>.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+ .table-scroll table{min-width:640px}
+ .content-area>.top p{font-size:12px}
+}
+@media(max-width:560px){
+ .panel{padding:16px 14px}
+ .panel>h2{font-size:15px}
+ .panel form>.grid{grid-template-columns:1fr;gap:11px}
+ .table-scroll{margin-left:-2px;margin-right:-2px}
+ .table-scroll table{min-width:620px;font-size:12px}
+ .job-card{padding:13px}
+ .job-card>.top{align-items:flex-start}
+ .metric{font-size:28px}
+}
