@@ -12,7 +12,7 @@
 - [ ] Implement synchronization queue, retries, and anomaly handling.
 - [x] Implement HPP invoices, partial payments, allocations, reversals, voids, and reissue history.
 - [x] Implement immutable sales-report snapshots, revisions, Mitra read-only access, and withdrawal history.
-- [ ] Implement global print controls, print templates, and controlled printing.
+- [x] Implement global print controls, safe report templates, and ownership-checked controlled printing.
 - [ ] Implement monitoring, audit, backups, and restore workflows.
 - [ ] Complete RouterOS v6/v7 integration and security testing.
 - [ ] Deploy with isolated Nginx/PHP-FPM configuration.
