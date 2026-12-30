@@ -371,6 +371,7 @@ try {
     }
 
     if ($method === 'GET' && $path === '/routers/monitor') {
+        header('Refresh: 30');
         $user = AuthGuard::requireAuthenticated();
         $routerId = filter_var($_GET['router_id'] ?? null, FILTER_VALIDATE_INT);
         if (!$routerId) throw new RuntimeException('Router tidak valid.');
@@ -437,6 +438,7 @@ try {
         $body .= '<section class="grid">' .
             $metric('Identity', (string) ($details['identity'] ?? 'MikroTik')) .
             $metric('Board', $board) .
+            $metric('Serial Number', (string) ($details['serial_number'] !== '' ? $details['serial_number'] : 'Tidak tersedia')) .
             $metric('RouterOS', $version . ' (' . $details['version_family'] . ')') .
             $metric('CPU', $cpu) .
             $metric('RAM', $memory) .
@@ -451,15 +453,17 @@ try {
         ));
         $body .= '<section class="panel"><div class="top"><div><h2>Interface</h2><p>' .
             $escape($runningCount) . ' aktif dari ' . $escape(count($interfaces)) . ' interface terdeteksi.</p></div></div>' .
-            '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Tipe</th><th>Status</th><th>MAC Address</th></tr></thead><tbody>';
+            '<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Tipe</th><th>Status</th><th>MAC Address</th><th>RX kumulatif</th><th>TX kumulatif</th></tr></thead><tbody>';
         foreach ($interfaces as $interface) {
             $status = $interface['disabled'] === 'true' ? 'Disabled' : ($interface['running'] === 'true' ? 'Running' : 'Down');
             $body .= '<tr><td><strong>' . $escape($interface['name']) . '</strong></td><td>' . $escape($interface['type']) .
-                '</td><td>' . $escape($status) . '</td><td>' . $escape($interface['mac_address'] !== '' ? $interface['mac_address'] : '—') . '</td></tr>';
+                '</td><td>' . $escape($status) . '</td><td>' . $escape($interface['mac_address'] !== '' ? $interface['mac_address'] : '—') .
+                '</td><td>' . $escape($interface['rx_byte'] !== '' ? $bytes($interface['rx_byte']) : '—') .
+                '</td><td>' . $escape($interface['tx_byte'] !== '' ? $bytes($interface['tx_byte']) : '—') . '</td></tr>';
         }
-        if ($interfaces === []) $body .= '<tr><td colspan="4">Tidak ada interface yang dikembalikan router.</td></tr>';
+        if ($interfaces === []) $body .= '<tr><td colspan="6">Tidak ada interface yang dikembalikan router.</td></tr>';
         $body .= '</tbody></table></div></section>';
-        $body .= '<p class="muted">Data dibaca langsung dari RouterOS saat halaman dibuka. Tekan Perbarui data untuk mengambil snapshot terbaru.</p>';
+        $body .= '<p class="muted">Data dibaca langsung dari RouterOS dan diperbarui otomatis setiap 30 detik. RX/TX menampilkan total byte jika RouterOS menyediakannya.</p>';
         $page('Monitoring MikroTik', $body);
         exit;
     }
