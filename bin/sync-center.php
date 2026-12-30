@@ -26,6 +26,9 @@ try {
         new FirstLoginSaleSyncService($db, $routerManagement)
     );
 
+    $recovered = $center->recoverStaleItems(15);
+    if ($recovered > 0) fwrite(STDOUT, 'Recovered stale router items: ' . $recovered . PHP_EOL);
+
     if (isset($options['enqueue'])) {
         $jobId = $center->enqueueRouterSync(null);
         fwrite(STDOUT, 'Queued Sync Center job #' . $jobId . PHP_EOL);
