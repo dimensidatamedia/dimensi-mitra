@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\\Sync;
 
 use App\\Routers\\RouterConnectionService;
-use App\\Routers\\RouterManagementService;
 use App\\Sales\\FirstLoginSaleSyncService;
 use PDO;
 use RuntimeException;
@@ -15,7 +14,6 @@ final class SyncCenterService
 {
     public function __construct(
         private readonly PDO $db,
-        private readonly RouterManagementService $routers,
         private readonly RouterConnectionService $connections,
         private readonly FirstLoginSaleSyncService $salesSync
     ) {
