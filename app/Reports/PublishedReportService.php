@@ -55,6 +55,46 @@ final class PublishedReportService
         return $this->decodeRows($query->fetchAll(PDO::FETCH_ASSOC));
     }
 
+    public function getForPrint(int $userId, int $reportId): ?array
+    {
+        if ($userId < 1 || $reportId < 1) return null;
+        if ($this->isSuperadmin($userId)) {
+            $query = $this->db->prepare(
+                "SELECT pr.*, a.code AS agent_code, a.display_name AS agent_name,
+                    rr.revision_no, rr.snapshot_json, rr.published_at
+                 FROM published_reports pr
+                 JOIN agents a ON a.id = pr.agent_id
+                 JOIN published_report_revisions rr ON rr.id = (
+                    SELECT r2.id FROM published_report_revisions r2
+                    WHERE r2.report_id = pr.id ORDER BY r2.revision_no DESC LIMIT 1
+                 )
+                 WHERE pr.id = :id AND pr.status = 'published' LIMIT 1"
+            );
+            $query->execute(['id' => $reportId]);
+        } else {
+            $query = $this->db->prepare(
+                "SELECT pr.*, a.code AS agent_code, a.display_name AS agent_name,
+                    rr.revision_no, rr.snapshot_json, rr.published_at
+                 FROM published_reports pr
+                 JOIN agents a ON a.id = pr.agent_id
+                 JOIN published_report_revisions rr ON rr.id = (
+                    SELECT r2.id FROM published_report_revisions r2
+                    WHERE r2.report_id = pr.id ORDER BY r2.revision_no DESC LIMIT 1
+                 )
+                 JOIN agents own_agent ON own_agent.id = pr.agent_id
+                 WHERE pr.id = :id AND pr.status = 'published'
+                   AND own_agent.user_id = :user AND own_agent.status = 'active'
+                   AND own_agent.deleted_at IS NULL LIMIT 1"
+            );
+            $query->execute(['id' => $reportId, 'user' => $userId]);
+        }
+        $row = $query->fetch(PDO::FETCH_ASSOC);
+        if (!$row) return null;
+        $row['snapshot'] = json_decode((string) $row['snapshot_json'], true);
+        unset($row['snapshot_json']);
+        return $row;
+    }
+
     public function listAgents(): array
     {
         return $this->db->query(
