@@ -1,0 +1,42 @@
+name: Installer validation
+
+on:
+  pull_request:
+    branches:
+      - feature/app-foundation
+  push:
+    branches:
+      - feature/installer-nginx-auto
+
+permissions:
+  contents: read
+
+jobs:
+  php-validation:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, openssl, pdo, pdo_mysql
+          coverage: none
+          tools: composer:v2
+
+      - name: Install dependencies
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Lint PHP
+        run: composer lint
+
+      - name: Lint deployment entry points
+        run: |
+          php -l index.php
+          php -l .internal-protection.php
+          php -l bin/install-nginx-routing.php
+
+      - name: Run application tests
+        run: composer test
