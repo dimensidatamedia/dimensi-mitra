@@ -148,12 +148,13 @@ final class BillingService
                 }
             }
             $total = intdiv($totalCents, 100) . '.' . str_pad((string) ($totalCents % 100), 2, '0');
+            $initialStatus = $totalCents === 0 ? 'paid' : 'issued';
 
             $invoiceNumber = 'INV-' . $agentRow['code'] . '-' . str_replace('-', '', $period['start']) . '-' . strtoupper(bin2hex(random_bytes(3)));
             $insert = $this->db->prepare(
                 "INSERT INTO invoices (agent_id, invoice_number, period_type, period_start, period_end,
                     issued_at, due_at, total_amount, status, created_by)
-                 VALUES (:agent, :number, :type, :start, :end, UTC_TIMESTAMP(), DATE_ADD(UTC_DATE(), INTERVAL :due DAY), :total, 'issued', :actor)"
+                 VALUES (:agent, :number, :type, :start, :end, UTC_TIMESTAMP(), DATE_ADD(UTC_DATE(), INTERVAL :due DAY), :total, :status, :actor)"
             );
             $insert->bindValue(':agent', $agentId, PDO::PARAM_INT);
             $insert->bindValue(':number', $invoiceNumber);
@@ -162,6 +163,7 @@ final class BillingService
             $insert->bindValue(':end', $period['end']);
             $insert->bindValue(':due', $dueDays, PDO::PARAM_INT);
             $insert->bindValue(':total', $total);
+            $insert->bindValue(':status', $initialStatus);
             $insert->bindValue(':actor', $actorId, PDO::PARAM_INT);
             $insert->execute();
             $invoiceId = (int) $this->db->lastInsertId();
