@@ -20,7 +20,19 @@ const routes = [
 async function assertNoPageOverflow(page, label) {
   const dimensions = await page.evaluate(() => ({
     viewport: document.documentElement.clientWidth,
-    document: document.documentElement.scrollWidth
+    document: document.documentElement.scrollWidth,
+    offenders: [...document.querySelectorAll('body *')].map((element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return {
+        tag: element.tagName.toLowerCase(),
+        className: typeof element.className === 'string' ? element.className : '',
+        right: Math.round(rect.right),
+        width: Math.round(rect.width),
+        overflowX: style.overflowX
+      };
+    }).filter((item) => item.right > document.documentElement.clientWidth + 2)
+      .slice(0, 12)
   }));
   expect(
     dimensions.document,
