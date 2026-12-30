@@ -117,6 +117,7 @@ final class PublishedReportService
 
             $snapshot = [
                 'schema_version' => 1,
+                'title' => $title,
                 'agent' => ['code' => $agent['code'], 'name' => $agent['display_name']],
                 'period' => ['start' => $start, 'end' => $end],
                 'generated_at' => gmdate('Y-m-d H:i:s'),
