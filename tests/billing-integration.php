@@ -6,6 +6,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Billing\BillingService;
 use App\Reports\PublishedReportService;
+use App\Printing\PrintManagementService;
 $dsn = getenv('TEST_DB_DSN');
 if (!$dsn) {
     fwrite(STDOUT, "Skipped billing integration checks (TEST_DB_DSN is not set).\n");
@@ -112,7 +113,25 @@ $revised = $reports->listForUser($mitraUserId, 10)[0];
 $assert((int) $revised['revision_no'] === 2 && $revised['title'] === 'Laporan revisi', 'republishing creates a new immutable revision');
 $revisionCount = (int) $db->query('SELECT COUNT(*) FROM published_report_revisions WHERE report_id = ' . $reportId)->fetchColumn();
 $assert($revisionCount === 2, 'previous report revisions remain archived');
+
+$printing = new PrintManagementService($db);
+$defaultPrintSettings = $printing->settings();
+$assert($printing->canPrint($defaultPrintSettings, true) === false, 'global printing is disabled by default');
+$printing->saveSettings(true, true, false, $adminId);
+$activePrintSettings = $printing->settings();
+$assert($printing->canPrint($activePrintSettings, true) === true, 'Superadmin printing follows global and role controls');
+$assert($printing->canPrint($activePrintSettings, false) === false, 'Mitra printing remains disabled until explicitly enabled');
+$printing->saveSettings(true, true, true, $adminId);
+$assert($printing->canPrint($printing->settings(), false) === true, 'Mitra printing can be explicitly enabled');
+$printing->saveTemplate('Template Integrasi', 'A4', 'landscape', 'DIMENSI MITRA TEST', 'Footer test', true, false, $adminId);
+$template = $printing->template();
+$assert($template['display_name'] === 'Template Integrasi' && $template['orientation'] === 'landscape', 'print template layout settings persist');
+$assert((int) $template['show_summary'] === 1 && (int) $template['show_details'] === 0, 'print template section toggles persist');
+$printableReport = $reports->getForPrint($mitraUserId, $reportId);
+$assert($printableReport !== null && (int) $printableReport['id'] === $reportId, 'Mitra can retrieve its own published report for printing');
+$assert($reports->getForPrint($otherUserId, $reportId) === null, 'Mitra cannot print another Mitra report');
 $reports->withdraw($reportId, $adminId);
+$assert($reports->getForPrint($mitraUserId, $reportId) === null, 'withdrawn report is no longer printable');
 $assert(count($reports->listForUser($mitraUserId, 10)) === 0, 'withdrawn reports are hidden from Mitra');
 $adminReports = $reports->listForUser($adminId, 10);
 $assert(count($adminReports) === 1 && $adminReports[0]['status'] === 'withdrawn', 'Superadmin retains visibility of withdrawn report history');
