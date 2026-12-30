@@ -79,19 +79,7 @@ try {
         $name = $escape($app['config']['app']['name']);
         $safeTitle = $escape($title);
         echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>' . $safeTitle . ' · ' . $name . '</title>';
-        echo '<style>
-        :root{color-scheme:light;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;background:#f4f7fb;color:#172033}
-        *{box-sizing:border-box}body{margin:0;min-height:100vh}.shell{max-width:1080px;margin:0 auto;padding:36px 20px}
-        .top{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:28px}.brand{font-weight:800;letter-spacing:.02em;color:#2563eb}
-        .panel{background:#fff;border:1px solid #e5eaf2;border-radius:16px;padding:24px;box-shadow:0 8px 28px rgba(25,45,80,.05);margin-bottom:18px}
-        h1{font-size:26px;margin:0 0 8px}h2{font-size:18px;margin:0 0 16px}p{color:#64748b;line-height:1.55}
-        label{display:block;font-size:13px;font-weight:650;margin:14px 0 6px}input,select{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit;background:#fff}
-        button,.button{display:inline-block;border:0;border-radius:9px;background:#2563eb;color:white;padding:11px 16px;font:inherit;font-weight:650;text-decoration:none;cursor:pointer}
-        .secondary{background:#eaf0fb;color:#1e40af}.muted{font-size:13px;color:#64748b}.error{background:#fff1f2;color:#9f1239;padding:12px;border-radius:9px;margin:14px 0}
-        .success{background:#ecfdf5;color:#166534;padding:12px;border-radius:9px;margin:14px 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
-        .metric{font-size:28px;font-weight:800;color:#1d4ed8}table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:11px 8px;border-bottom:1px solid #edf0f5}th{color:#64748b;font-weight:650}
-        .inline{display:inline}.actions{display:flex;gap:8px;align-items:center}@media(max-width:600px){.shell{padding:20px 14px}.top{align-items:flex-start;flex-direction:column}.panel{padding:18px}}
-        </style></head><body><main class="shell"><div class="top"><div class="brand">' . $name . '</div></div>' . $body . '</main></body></html>';
+        echo '<link rel="stylesheet" href="/assets/app.css?v=1"></head><body><main class="shell"><div class="top"><div class="brand">' . $name . '</div></div>' . $body . '</main></body></html>';
     };
     $csrf = static fn (): string => '<input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '">';
     $flash = $_SESSION['_flash'] ?? null;
