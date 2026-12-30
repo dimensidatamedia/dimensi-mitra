@@ -6,6 +6,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Security\SecretCipher;
 use App\Vouchers\VoucherSecretCipher;
+use App\Billing\BillingService;
 
 $tests = 0;
 $assert = static function (bool $condition, string $message) use (&$tests): void {
@@ -54,4 +55,14 @@ try {
 }
 $assert($missingKeyRejected, 'short APP_KEY must be rejected');
 
-fwrite(STDOUT, "Passed {$tests} security checks.\n");
+$billing = (new ReflectionClass(BillingService::class))->newInstanceWithoutConstructor();
+$period = $billing->period('2026-12-05', 'ten_day');
+$assert($period['start'] === '2026-12-01' && $period['end'] === '2026-12-10', 'first ten-day billing period');
+$period = $billing->period('2026-12-20', 'ten_day');
+$assert($period['start'] === '2026-12-11' && $period['end'] === '2026-12-20', 'second ten-day billing period');
+$period = $billing->period('2026-12-31', 'ten_day');
+$assert($period['start'] === '2026-12-21' && $period['end'] === '2026-12-31', 'last ten-day billing period');
+$period = $billing->period('2026-02-14', 'monthly');
+$assert($period['start'] === '2026-02-01' && $period['end'] === '2026-02-28', 'monthly period respects calendar month');
+
+fwrite(STDOUT, "Passed {$tests} security and billing checks.\n");
