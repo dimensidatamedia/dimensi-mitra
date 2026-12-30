@@ -1,0 +1,113 @@
+<?php
+
+declare(strict_types=1);
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+
+use App\Billing\BillingService;
+use PDO;
+use RuntimeException;
+
+$dsn = getenv('TEST_DB_DSN');
+if (!$dsn) {
+    fwrite(STDOUT, "Skipped billing integration checks (TEST_DB_DSN is not set).\n");
+    exit(0);
+}
+
+$db = new PDO($dsn, getenv('TEST_DB_USER') ?: 'root', getenv('TEST_DB_PASSWORD') ?: '', [
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+    PDO::ATTR_EMULATE_PREPARES => false,
+]);
+
+$tests = 0;
+$assert = static function (bool $condition, string $message) use (&$tests): void {
+    $tests++;
+    if (!$condition) throw new RuntimeException('Billing integration failed: ' . $message);
+};
+
+$insertUser = $db->prepare("INSERT INTO users (name, email, password_hash, status) VALUES (:name, :email, 'test-hash', 'active')");
+$insertUser->execute(['name' => 'Billing Test Admin', 'email' => 'billing-admin-' . bin2hex(random_bytes(4)) . '@example.test']);
+$adminId = (int) $db->lastInsertId();
+$insertUser->execute(['name' => 'Billing Test Mitra', 'email' => 'billing-mitra-' . bin2hex(random_bytes(4)) . '@example.test']);
+$mitraUserId = (int) $db->lastInsertId();
+
+$roleId = (int) $db->query("SELECT id FROM roles WHERE slug = 'superadmin'")->fetchColumn();
+$db->prepare('INSERT INTO user_roles (user_id, role_id) VALUES (:user, :role)')->execute(['user' => $adminId, 'role' => $roleId]);
+
+$db->prepare("INSERT INTO agents (user_id, code, display_name, status) VALUES (:user, :code, 'Billing Test Mitra', 'active')")
+    ->execute(['user' => $mitraUserId, 'code' => 'BT-' . strtoupper(bin2hex(random_bytes(3)))]);
+$agentId = (int) $db->lastInsertId();
+
+$db->prepare("INSERT INTO routers (code, name, routeros_version, vpn_address, api_port, api_tls, api_username, api_password_ciphertext, status, created_by)
+    VALUES (:code, 'Billing Test Router', 'v7', :address, 8728, 0, 'test-api', 'test-ciphertext', 'active', :actor)")
+    ->execute(['code' => 'BTR-' . strtoupper(bin2hex(random_bytes(3))), 'address' => '10.77.' . random_int(1, 200) . '.' . random_int(1, 200), 'actor' => $adminId]);
+$routerId = (int) $db->lastInsertId();
+
+$db->prepare("INSERT INTO packages (code, name, hpp_price, sell_price, status, created_by)
+    VALUES (:code, 'Billing Test Package', 100.00, 150.00, 'active', :actor)")
+    ->execute(['code' => 'BTP-' . strtoupper(bin2hex(random_bytes(3))), 'actor' => $adminId]);
+$packageId = (int) $db->lastInsertId();
+
+$db->prepare("INSERT INTO vouchers (router_id, package_id, owner_agent_id, created_by, username, password_ciphertext, router_profile_name,
+    package_code_snapshot, package_name_snapshot, hpp_price, sell_price, router_comment, status)
+    VALUES (:router, :package, :agent, :actor, :username, 'test-ciphertext', 'profile-test', 'BTP', 'Billing Test Package', 100.00, 150.00, 'dimensi-mitra:test', 'active')")
+    ->execute([
+        'router' => $routerId, 'package' => $packageId, 'agent' => $agentId, 'actor' => $adminId,
+        'username' => 'bill-' . bin2hex(random_bytes(5)),
+    ]);
+$voucherId = (int) $db->lastInsertId();
+
+$db->prepare("INSERT INTO sale_events (router_id, event_key, event_type, source, observed_at, processed_at)
+    VALUES (:router, :event, 'first_login', 'router_sync', '2026-12-05 12:00:00', UTC_TIMESTAMP())")
+    ->execute(['router' => $routerId, 'event' => 'billing-test-' . bin2hex(random_bytes(8))]);
+$eventId = (int) $db->lastInsertId();
+
+$db->prepare("INSERT INTO sales (sale_event_id, voucher_id, router_id, owner_agent_id, package_code_snapshot, package_name_snapshot,
+    username_snapshot, hpp_price, sell_price, margin_amount, sold_at, status)
+    VALUES (:event, :voucher, :router, :agent, 'BTP', 'Billing Test Package', 'billing-voucher', 100.00, 150.00, 50.00, '2026-12-05 12:00:00', 'completed')")
+    ->execute(['event' => $eventId, 'voucher' => $voucherId, 'router' => $routerId, 'agent' => $agentId]);
+$saleId = (int) $db->lastInsertId();
+
+$billing = new BillingService($db);
+$invoiceId = $billing->issueInvoice($agentId, '2026-12-05', 'ten_day', $adminId, 7);
+$invoice = $billing->listInvoicesForUser($mitraUserId, 10)[0] ?? null;
+$assert($invoice !== null && (int) $invoice['id'] === $invoiceId, 'Mitra can see its own invoice');
+$assert((string) $invoice['total_amount'] === '100.00', 'invoice uses HPP snapshot, not selling price');
+$assert(count($billing->listInvoicesForUser($adminId, 10)) === 1, 'Superadmin sees invoice');
+
+$duplicateRejected = false;
+try {
+    $billing->issueInvoice($agentId, '2026-12-09', 'ten_day', $adminId, 7);
+} catch (RuntimeException) {
+    $duplicateRejected = true;
+}
+$assert($duplicateRejected, 'a sale cannot be claimed by two active invoices');
+
+$paymentOne = $billing->recordPayment($agentId, '60.00', 'TEST-TRANSFER-1', 'integration test', $adminId);
+$allocationOne = $billing->allocatePayment($paymentOne, $invoiceId, '40.00', $adminId);
+$invoice = $billing->listInvoicesForUser($mitraUserId, 10)[0];
+$assert($invoice['status_display'] === 'partial' && (string) $invoice['balance_amount'] === '60.00', 'partial payment updates invoice balance');
+
+$billing->reverseAllocation($allocationOne, '10.00', 'test partial allocation reversal', $adminId);
+$paymentTwo = $billing->recordPayment($agentId, '70.00', 'TEST-TRANSFER-2', 'integration test', $adminId);
+$allocationTwo = $billing->allocatePayment($paymentTwo, $invoiceId, '70.00', $adminId);
+$invoice = $billing->listInvoicesForUser($mitraUserId, 10)[0];
+$assert($invoice['status_display'] === 'paid' && (string) $invoice['balance_amount'] === '0.00', 'multiple payments can settle invoice');
+
+$billing->reverseAllocation($allocationOne, '30.00', 'complete first allocation reversal', $adminId);
+$billing->reverseAllocation($allocationTwo, '70.00', 'complete second allocation reversal', $adminId);
+$billing->reversePayment($paymentOne, '60.00', 'reverse unallocated receipt after allocation reversal', $adminId);
+$billing->reversePayment($paymentTwo, '70.00', 'reverse unallocated receipt after allocation reversal', $adminId);
+$invoice = $billing->listInvoicesForUser($mitraUserId, 10)[0];
+$assert($invoice['status_display'] === 'issued' && (string) $invoice['balance_amount'] === '100.00', 'reversals restore the invoice balance');
+
+$billing->voidInvoice($invoiceId, 'integration test void', $adminId);
+$reissuedId = $billing->issueInvoice($agentId, '2026-12-07', 'ten_day', $adminId, 7);
+$assert($reissuedId !== $invoiceId, 'released sale can be re-invoiced after void');
+$itemCount = (int) $db->query('SELECT COUNT(*) FROM invoice_items WHERE sale_id = ' . $saleId)->fetchColumn();
+$claimCount = (int) $db->query('SELECT COUNT(*) FROM invoice_sale_claims WHERE sale_id = ' . $saleId)->fetchColumn();
+$activeClaims = (int) $db->query('SELECT COUNT(*) FROM invoice_sale_claims WHERE sale_id = ' . $saleId . ' AND released_at IS NULL')->fetchColumn();
+$assert($itemCount === 2 && $claimCount === 2 && $activeClaims === 1, 'void history is retained and exactly one active claim remains');
+
+fwrite(STDOUT, "Passed {$tests} billing integration checks.\n");
