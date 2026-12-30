@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS sync_jobs (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     job_type ENUM('router_health_sales') NOT NULL DEFAULT 'router_health_sales',
     status ENUM('queued', 'running', 'completed', 'partial', 'failed', 'cancelled') NOT NULL DEFAULT 'queued',
+    active_job_key VARCHAR(64) GENERATED ALWAYS AS (CASE WHEN status IN ('queued', 'running') THEN job_type ELSE NULL END) STORED,
     requested_by BIGINT UNSIGNED NULL,
     total_routers INT UNSIGNED NOT NULL DEFAULT 0,
     completed_routers INT UNSIGNED NOT NULL DEFAULT 0,
@@ -13,6 +14,7 @@ CREATE TABLE IF NOT EXISTS sync_jobs (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
+    UNIQUE KEY uq_sync_jobs_active (active_job_key),
     KEY idx_sync_jobs_queue (status, created_at),
     KEY idx_sync_jobs_requester (requested_by, created_at),
     CONSTRAINT fk_sync_jobs_requester FOREIGN KEY (requested_by) REFERENCES users(id) ON DELETE SET NULL
