@@ -86,7 +86,11 @@ final class RouterManagementService
         );
         $statement->execute(['status' => $status, 'id' => $routerId]);
         if ($statement->rowCount() < 1) {
-            throw new RuntimeException('Router tidak ditemukan atau tidak berubah.');
+            $exists = $this->db->prepare('SELECT 1 FROM routers WHERE id = :id AND deleted_at IS NULL');
+            $exists->execute(['id' => $routerId]);
+            if ($exists->fetchColumn() === false) {
+                throw new RuntimeException('Router tidak ditemukan.');
+            }
         }
     }
 
