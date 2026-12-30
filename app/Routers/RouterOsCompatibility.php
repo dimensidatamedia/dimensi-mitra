@@ -26,6 +26,21 @@ final class RouterOsCompatibility
         ];
     }
 
+    /**
+     * RouterOS API legacy login response used by RouterOS versions before 6.43.
+     */
+    public static function legacyLoginResponse(string $password, string $challengeHex): string
+    {
+        if ($challengeHex === '' || (strlen($challengeHex) % 2) !== 0 || !ctype_xdigit($challengeHex)) {
+            throw new RuntimeException('Challenge autentikasi router tidak valid.');
+        }
+        $challenge = hex2bin($challengeHex);
+        if ($challenge === false) {
+            throw new RuntimeException('Challenge autentikasi router tidak valid.');
+        }
+        return '00' . md5("\\x00" . $password . $challenge);
+    }
+
     public static function family(?string $version): string
     {
         if ($version === null || $version === '') return 'unknown';
