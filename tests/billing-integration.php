@@ -10,6 +10,7 @@ use App\Printing\PrintManagementService;
 use App\Audit\AuditLogService;
 use App\Monitoring\MonitoringService;
 use App\Backups\EncryptedDatabaseBackupService;
+use App\Sync\SyncAnomalyService;
 $dsn = getenv('TEST_DB_DSN');
 if (!$dsn) {
     fwrite(STDOUT, "Skipped billing integration checks (TEST_DB_DSN is not set).\n");
@@ -45,6 +46,32 @@ $db->prepare("INSERT INTO routers (code, name, routeros_version, vpn_address, ap
     VALUES (:code, 'Billing Test Router', 'v7', :address, 8728, 0, 'test-api', 'test-ciphertext', 'active', :actor)")
     ->execute(['code' => 'BTR-' . strtoupper(bin2hex(random_bytes(3))), 'address' => '10.77.' . random_int(1, 200) . '.' . random_int(1, 200), 'actor' => $adminId]);
 $routerId = (int) $db->lastInsertId();
+
+$anomalyInsert = $db->prepare(
+    "INSERT INTO sync_anomalies (router_id, anomaly_type, severity, fingerprint, active_fingerprint, username, details_json)
+     VALUES (:router, 'router_unknown_user', 'warning', :fingerprint, :active_fingerprint, 'UNKNOWN-TEST',
+        '{\"profile\":\"default\"}')"
+);
+$fingerprint = hash('sha256', 'integration-anomaly-' . bin2hex(random_bytes(5)));
+$anomalyInsert->execute(['router' => $routerId, 'fingerprint' => $fingerprint, 'active_fingerprint' => $fingerprint]);
+$anomalyId = (int) $db->lastInsertId();
+$anomalies = new SyncAnomalyService($db);
+$anomalyList = $anomalies->list(['status' => 'open', 'router_id' => $routerId], 1, 10);
+$assert(count($anomalyList['rows']) === 1 && (int) $anomalyList['rows'][0]['id'] === $anomalyId, 'Anomaly Center filters and lists router anomalies');
+$anomalyCounts = $anomalies->counts();
+$assert($anomalyCounts['total_open'] >= 1 && $anomalyCounts['warning_open'] >= 1, 'Anomaly Center summarizes open anomaly severity');
+$anomalies->resolve($anomalyId, $adminId, 'Sudah diverifikasi secara manual.');
+$resolved = $anomalies->list(['status' => 'resolved', 'router_id' => $routerId], 1, 10);
+$resolvedRow = array_values(array_filter($resolved['rows'], static fn (array $row): bool => (int) $row['id'] === $anomalyId))[0] ?? null;
+$assert($resolvedRow !== null && $resolvedRow['resolution_note'] === 'Sudah diverifikasi secara manual.', 'Anomaly Center stores manual resolution note');
+$assert($resolvedRow['resolver_name'] === 'Billing Test Admin', 'Anomaly Center records resolver identity');
+$secondResolveRejected = false;
+try {
+    $anomalies->resolve($anomalyId, $adminId, 'Mencoba menyelesaikan kembali.');
+} catch (RuntimeException) {
+    $secondResolveRejected = true;
+}
+$assert($secondResolveRejected, 'Anomaly Center rejects resolving an already resolved record');
 
 $db->prepare("INSERT INTO packages (code, name, hpp_price, sell_price, status, created_by)
     VALUES (:code, 'Billing Test Package', 100.00, 150.00, 'active', :actor)")
