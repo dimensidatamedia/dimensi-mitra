@@ -38,6 +38,18 @@ final class RouterInventoryReconciliationService
         }
 
         $anomalies = [];
+        foreach ($routerByName as $username => $matches) {
+            if (count($matches) > 1) {
+                $anomalies[] = [
+                    'type' => 'duplicate_router_username',
+                    'severity' => 'critical',
+                    'username' => $username,
+                    'voucher_id' => isset($sqlByName[$username]) ? (int) $sqlByName[$username]['id'] : null,
+                    'details' => ['router_entries' => count($matches)],
+                ];
+            }
+        }
+
         foreach ($sqlByName as $username => $voucher) {
             $routerMatches = $routerByName[$username] ?? [];
             if ($routerMatches === []) {
@@ -52,16 +64,6 @@ final class RouterInventoryReconciliationService
                     ];
                 }
                 continue;
-            }
-
-            if (count($routerMatches) > 1) {
-                $anomalies[] = [
-                    'type' => 'duplicate_router_username',
-                    'severity' => 'critical',
-                    'username' => $username,
-                    'voucher_id' => (int) $voucher['id'],
-                    'details' => ['router_entries' => count($routerMatches)],
-                ];
             }
 
             $routerUser = $routerMatches[0];
