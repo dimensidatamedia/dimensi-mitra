@@ -317,20 +317,21 @@ try {
             $rows = $agentId === false ? [] : $routerService->listForAgent((int) $agentId);
         }
 
-        $body = '<div class="top"><div><h1>Router MikroTik</h1><p>Router yang terhubung melalui jaringan VPN privat.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body = '<div class="top"><div><h1>Router MikroTik</h1><p>Kelola router melalui VPN/OpenVPN atau endpoint API yang dapat dijangkau server.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
         if ($isAdmin) {
             $body .= '<section class="panel"><h2>Tambah router</h2><form method="post" action="/routers">' . $csrf() .
                 '<div class="grid"><div><label>Kode router</label><input name="code" maxlength="40" pattern="[A-Za-z0-9_-]{3,40}" required></div>' .
                 '<div><label>Nama router</label><input name="name" maxlength="120" required></div>' .
                 '<div><label>Versi RouterOS</label><select name="version"><option value="unknown">Belum diketahui</option><option value="v6">RouterOS v6</option><option value="v7">RouterOS v7</option></select></div>' .
-                '<div><label>IP privat VPN</label><input name="address" placeholder="10.10.0.2" required></div>' .
-                '<div><label>Mode API</label><select name="tls"><option value="0">API tanpa TLS (8728 melalui VPN)</option><option value="1">API TLS (8729)</option></select></div>' .
+                '<div><label>Alamat host/IP</label><input name="address" placeholder="remote.dimensi.net" required></div>' .
+                '<div><label>Port API eksternal</label><input type="number" name="port" min="1" max="65535" value="8728" required></div>' .
+                '<div><label>Mode API</label><select name="tls"><option value="0">API tanpa TLS</option><option value="1">API TLS (port 8729)</option></select></div>' .
                 '<div><label>Username API</label><input name="username" maxlength="128" required></div>' .
                 '<div><label>Password API</label><input type="password" name="password" maxlength="1024" autocomplete="new-password" required></div></div>' .
-                '<p class="muted">Kredensial disimpan terenkripsi. Jangan gunakan IP publik; endpoint wajib IP privat/VPN.</p><button type="submit">Simpan router</button></form></section>';
+                '<p class="muted">Contoh: remote.dimensi.net port 2101 untuk RB750Gr3 (diteruskan ke API 8728), atau port 8728 untuk CHR. Kredensial disimpan terenkripsi. Batasi akses API melalui firewall/VPN.</p><button type="submit">Simpan router</button></form></section>';
         }
 
-        $body .= '<section class="panel"><h2>Daftar router</h2><div style="overflow-x:auto"><table><thead><tr><th>Kode / Nama</th><th>Endpoint VPN</th><th>Versi</th><th>Mitra</th><th>Status</th>' . ($isAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
+        $body .= '<section class="panel"><h2>Daftar router</h2><div style="overflow-x:auto"><table><thead><tr><th>Kode / Nama</th><th>Endpoint API</th><th>Versi</th><th>Mitra</th><th>Status</th>' . ($isAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';
         foreach ($rows as $row) {
             $body .= '<tr><td><strong>' . $escape($row['code']) . '</strong><br>' . $escape($row['name']) . '</td><td>' .
                 $escape($row['vpn_address']) . ':' . $escape($row['api_port'] ?? '-') . '</td><td>' . $escape($row['routeros_version']) .
@@ -383,7 +384,7 @@ try {
                 'version' => $_POST['version'] ?? 'unknown',
                 'address' => $_POST['address'] ?? '',
                 'tls' => $_POST['tls'] ?? false,
-                'port' => ($_POST['tls'] ?? '0') === '1' ? 8729 : 8728,
+                'port' => $_POST['port'] ?? (($_POST['tls'] ?? '0') === '1' ? 8729 : 8728),
                 'username' => $_POST['username'] ?? '',
                 'password' => $_POST['password'] ?? '',
             ], (int) $actor['id']);
