@@ -494,6 +494,13 @@ try {
         $voucherService = new VoucherManagementService($db, new RouterManagementService($db));
         $rows = $voucherService->listRecent(100);
         $body = '<div class="top"><div><h1>Generator Voucher</h1><p>Buat voucher pada router yang sudah memiliki pemetaan profil paket.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        if (is_array($newCredentials) && $newCredentials !== []) {
+            $body .= '<section class="panel"><h2>Kredensial voucher baru</h2><p class="muted">Password hanya ditampilkan sekali pada sesi ini. Simpan atau cetak sebelum meninggalkan halaman.</p><div style="overflow-x:auto"><table><thead><tr><th>Username</th><th>Password</th></tr></thead><tbody>';
+            foreach ($newCredentials as $credential) {
+                $body .= '<tr><td><strong>' . $escape($credential['username'] ?? '') . '</strong></td><td><code>' . $escape($credential['password'] ?? '') . '</code></td></tr>';
+            }
+            $body .= '</tbody></table></div></section>';
+        }
         $body .= '<section class="panel"><h2>Buat voucher</h2>';
         if ($mappings !== []) {
             $body .= '<form method="post" action="/vouchers">' . $csrf() .
@@ -543,6 +550,7 @@ try {
             'created' => count($result['created']),
             'unknown_or_failed' => count($result['errors']),
         ]);
+        $_SESSION['_voucher_batch'] = $result['created'];
         $_SESSION['_flash'] = count($result['created']) . ' voucher berhasil dibuat. ' . count($result['errors']) . ' perlu pemeriksaan.';
         header('Location: /vouchers', true, 303);
         exit;
@@ -553,6 +561,8 @@ try {
         $voucherService = new VoucherManagementService($db, new RouterManagementService($db));
         $mappings = $voucherService->listMappingsForUser((int) $actor['id']);
         $rows = $voucherService->listRecent(100, (int) $actor['id']);
+        $newCredentials = $_SESSION['_voucher_batch'] ?? [];
+        unset($_SESSION['_voucher_batch']);
         $body = '<div class="top"><div><h1>Generator Voucher</h1><p>Buat voucher pada router yang sudah memiliki pemetaan profil paket.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
         $body .= '<section class="panel"><h2>Buat voucher</h2>';
         if ($mappings !== []) {
