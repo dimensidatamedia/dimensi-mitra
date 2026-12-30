@@ -5,17 +5,16 @@ declare(strict_types=1);
 /**
  * Conservative aaPanel Nginx routing installer.
  *
- * --mode=manual              Print proposed directives; no changes.
+ * --mode=manual              Print proposed changes; no changes.
  * --mode=auto                Dry run; no changes.
  * --mode=auto --apply        Backup, patch, nginx -t, then reload.
  *
- * This first version is intentionally limited to mitra.dimensi.net.
+ * Restricted to mitra.dimensi.net and the inspected aaPanel vhost layout.
  */
 
 const ROUTING_DOMAIN = 'mitra.dimensi.net';
 const ROUTING_MARKER = '# BEGIN DIMENSI MITRA ROUTING';
 const ROUTING_END_MARKER = '# END DIMENSI MITRA ROUTING';
-const ROUTING_LOCATION = '@dimensi_mitra_front_controller';
 
 function fail(string $message): never
 {
@@ -158,7 +157,6 @@ function runCommand(array $command): array
     return [proc_close($process), trim((string) $stdout), trim((string) $stderr)];
 }
 
-$nginx = nginxBinary();
 $mode = option('--mode', 'manual');
 $domain = option('--domain', ROUTING_DOMAIN);
 $apply = hasFlag('--apply');
@@ -176,6 +174,7 @@ if (function_exists('posix_geteuid') && posix_geteuid() !== 0) {
     fail('Run as root.');
 }
 
+$nginx = nginxBinary();
 $root = dirname(__DIR__);
 if (!is_file($root . '/index.php') || !is_file($root . '/public/index.php')) {
     fail('Root index.php and public/index.php are required.');
@@ -194,25 +193,62 @@ if ($source === false) {
 
 $server = findHttpsServerBlock($source, $domain);
 $block = $server['block'];
-$installed = str_contains($block, ROUTING_MARKER) && str_contains($block, ROUTING_END_MARKER);
+$hasStartMarker = str_contains($block, ROUTING_MARKER);
+$hasEndMarker = str_contains($block, ROUTING_END_MARKER);
+if ($hasStartMarker !== $hasEndMarker) {
+    fail('Only one routing marker exists. Manual review is required; no changes made.');
+}
+if ($hasStartMarker && $hasEndMarker) {
+    echo "DIMENSI MITRA Nginx Routing Installer\nRouting already installed; no duplicate change required.\n";
+    exit(0);
+}
 
-$legacyAssetLocation = 'location ~ .*\\.(js|css)?
+$legacyAssetLocation = 'location ~ .*\\.(js|css)?$';
+if (substr_count($block, $legacyAssetLocation) !== 1) {
+    fail('Expected exactly one aaPanel legacy JS/CSS location rule. Refusing to guess.');
+}
+
+$rootLocationPattern = '/^\s*location\s+(?:(?:=|\^~)\s*)?\/\s*\{/m';
+if (preg_match($rootLocationPattern, $block)) {
+    fail('A root location block already exists in the target server. Refusing to duplicate it.');
+}
+
+$extensionDirectory = '/www/server/panel/vhost/nginx/extension/' . $domain;
+$rewriteFile = '/www/server/panel/vhost/rewrite/' . $domain . '.conf';
+$includedFiles = array_merge(
+    glob($extensionDirectory . '/*.conf') ?: [],
+    is_file($rewriteFile) ? [$rewriteFile] : []
+);
+foreach ($includedFiles as $includedFile) {
+    $includedSource = file_get_contents($includedFile);
+    if ($includedSource === false) {
+        fail('Unable to inspect included Nginx file: ' . $includedFile);
+    }
+    if (preg_match($rootLocationPattern, $includedSource)) {
+        fail('A root location block exists in included Nginx file: ' . $includedFile);
+    }
+}
+
+$normalizedBlock = str_replace($legacyAssetLocation, 'location ~* \\.(?:js|css)$', $block);
+$snippet = "\n    " . ROUTING_MARKER . "\n"
+    . '    location / {' . "\n"
+    . '        try_files $uri $uri/ /index.php?$query_string;' . "\n"
+    . '    }' . "\n"
+    . "    " . ROUTING_END_MARKER . "\n";
+
 echo "DIMENSI MITRA Nginx Routing Installer\n";
 echo "Mode: {$mode}" . ($apply ? ' (APPLY)' : ' (DRY RUN)') . "\n";
 echo "Domain: {$domain}\nVhost: {$realVhost}\n";
-
-if ($installed) {
-    echo "Routing already installed; no duplicate change required.\n";
-    exit(0);
-}
-
+echo "Existing error_page 404, PHP 8.4, SSL, and security rules will be retained.\n";
+echo "The legacy JS/CSS regex will be narrowed to .js/.css files only.\n";
 
 if ($mode === 'manual') {
-    echo "\nThe installer will narrow the aaPanel JS/CSS location rule to exact .js/.css files and add this block:\n{$snippet}\nExisting error_page 404, PHP 8.4, SSL, and security rules are retained.\nNo files changed.\n";
+    echo "\nProposed location block:\n{$snippet}\nNo files changed.\n";
     exit(0);
 }
 if (!$apply) {
-    echo "Dry run only. Re-run with --mode=auto --apply to apply.\n";
+    echo "Dry run passed. No files changed.\n";
+    echo "Re-run with --mode=auto --apply only after reviewing this output.\n";
     exit(0);
 }
 
@@ -230,173 +266,6 @@ chmod($backup, 0600);
 
 $updatedBlock = $normalizedBlock . $snippet;
 $updated = substr($source, 0, $server['open'] + 1) . $updatedBlock . substr($source, $server['close']);
-$temp = $realVhost . '.dimensi-mitra.tmp';
-$permissions = fileperms($realVhost);
-
-if (file_put_contents($temp, $updated, LOCK_EX) === false) {
-    fail('Unable to write temporary vhost.');
-}
-if ($permissions !== false) {
-    chmod($temp, $permissions & 0777);
-}
-if (!rename($temp, $realVhost)) {
-    @unlink($temp);
-    fail('Unable to replace vhost; original remains unchanged.');
-}
-
-[$testStatus, $testOut, $testErr] = runCommand([$nginx, '-t']);
-if ($testStatus !== 0) {
-    copy($backup, $realVhost);
-    logEvent('nginx -t failed; restored backup ' . $backup);
-    fail('nginx -t failed; original vhost restored. ' . ($testErr ?: $testOut));
-}
-
-[$reloadStatus, $reloadOut, $reloadErr] = runCommand([$nginx, '-s', 'reload']);
-if ($reloadStatus !== 0) {
-    copy($backup, $realVhost);
-    runCommand([$nginx, '-t']);
-    logEvent('Nginx reload failed; restored backup ' . $backup);
-    fail('Nginx reload failed; original vhost restored. ' . ($reloadErr ?: $reloadOut));
-}
-
-logEvent('Routing installed successfully for ' . $domain . '; backup=' . $backup);
-echo "Backup: {$backup}\nnginx -t: successful\nNginx reload: successful\nRouting installed.\nLog: /var/log/dimensi-mitra/installer.log\n";
-;
-if (substr_count($block, $legacyAssetLocation) !== 1) {
-    fail('Expected exactly one aaPanel legacy JS/CSS location rule. Refusing to guess.');
-}
-
-$extensionDirectory = '/www/server/panel/vhost/nginx/extension/' . $domain;
-$rewriteFile = '/www/server/panel/vhost/rewrite/' . $domain . '.conf';
-$includedFiles = array_merge(glob($extensionDirectory . '/*.conf') ?: [], is_file($rewriteFile) ? [$rewriteFile] : []);
-foreach ($includedFiles as $includedFile) {
-    $includedSource = file_get_contents($includedFile);
-    if ($includedSource === false) {
-        fail('Unable to inspect included Nginx file: ' . $includedFile);
-    }
-    if (preg_match('/^\s*location\s+(?:(?:=|\^~)\s*)?\/\s*\{/m', $includedSource)) {
-        fail('A root location block exists in included Nginx file: ' . $includedFile);
-    }
-}
-
-if (preg_match('/^\s*location\s+(?:(?:=|\^~)\s*)?\/\s*\{/m', $block)) {
-    fail('A root location block already exists in the target server. Refusing to duplicate it.');
-}
-
-$normalizedBlock = str_replace($legacyAssetLocation, 'location ~* \\.(?:js|css)
-echo "DIMENSI MITRA Nginx Routing Installer\n";
-echo "Mode: {$mode}" . ($apply ? ' (APPLY)' : ' (DRY RUN)') . "\n";
-echo "Domain: {$domain}\nVhost: {$realVhost}\n";
-
-if ($installed) {
-    echo "Routing already installed; no duplicate change required.\n";
-    exit(0);
-}
-if (preg_match('/\berror_page\s+404\b/i', $block)) {
-    fail('Existing error_page 404 found in target HTTPS server block. Refusing to override it.');
-}
-if (preg_match('/\blocation\s+' . preg_quote(ROUTING_LOCATION, '/') . '\b/', $block)) {
-    fail('Reserved named location already exists without installer markers.');
-}
-
-if ($mode === 'manual') {
-    echo "\nAdd this block inside the matching HTTPS server block:\n{$snippet}\nNo files changed.\n";
-    exit(0);
-}
-if (!$apply) {
-    echo "Dry run only. Re-run with --mode=auto --apply to apply.\n";
-    exit(0);
-}
-
-logEvent('Starting routing installation for ' . $domain . ' using ' . $realVhost);
-$backupDir = '/var/backups/dimensi-mitra/nginx';
-if (!is_dir($backupDir) && !mkdir($backupDir, 0700, true) && !is_dir($backupDir)) {
-    fail('Unable to create backup directory.');
-}
-chmod($backupDir, 0700);
-$backup = $backupDir . '/' . basename($realVhost) . '.' . date('Ymd-His') . '.bak';
-if (!copy($realVhost, $backup)) {
-    fail('Backup failed; no changes made.');
-}
-chmod($backup, 0600);
-
-$updated = substr($source, 0, $server['close']) . $snippet . substr($source, $server['close']);
-$temp = $realVhost . '.dimensi-mitra.tmp';
-$permissions = fileperms($realVhost);
-
-if (file_put_contents($temp, $updated, LOCK_EX) === false) {
-    fail('Unable to write temporary vhost.');
-}
-if ($permissions !== false) {
-    chmod($temp, $permissions & 0777);
-}
-if (!rename($temp, $realVhost)) {
-    @unlink($temp);
-    fail('Unable to replace vhost; original remains unchanged.');
-}
-
-[$testStatus, $testOut, $testErr] = runCommand([$nginx, '-t']);
-if ($testStatus !== 0) {
-    copy($backup, $realVhost);
-    logEvent('nginx -t failed; restored backup ' . $backup);
-    fail('nginx -t failed; original vhost restored. ' . ($testErr ?: $testOut));
-}
-
-[$reloadStatus, $reloadOut, $reloadErr] = runCommand([$nginx, '-s', 'reload']);
-if ($reloadStatus !== 0) {
-    copy($backup, $realVhost);
-    runCommand([$nginx, '-t']);
-    logEvent('Nginx reload failed; restored backup ' . $backup);
-    fail('Nginx reload failed; original vhost restored. ' . ($reloadErr ?: $reloadOut));
-}
-
-logEvent('Routing installed successfully for ' . $domain . '; backup=' . $backup);
-echo "Backup: {$backup}\nnginx -t: successful\nNginx reload: successful\nRouting installed.\nLog: /var/log/dimensi-mitra/installer.log\n";
-, $block);
-
-$snippet = "\n    " . ROUTING_MARKER . "\n"
-    . '    location / {' . "\n"
-    . '        try_files $uri $uri/ /index.php?$query_string;' . "\n"
-    . '    }' . "\n"
-    . "    " . ROUTING_END_MARKER . "\n";
-
-echo "DIMENSI MITRA Nginx Routing Installer\n";
-echo "Mode: {$mode}" . ($apply ? ' (APPLY)' : ' (DRY RUN)') . "\n";
-echo "Domain: {$domain}\nVhost: {$realVhost}\n";
-
-if ($installed) {
-    echo "Routing already installed; no duplicate change required.\n";
-    exit(0);
-}
-if (preg_match('/\berror_page\s+404\b/i', $block)) {
-    fail('Existing error_page 404 found in target HTTPS server block. Refusing to override it.');
-}
-if (preg_match('/\blocation\s+' . preg_quote(ROUTING_LOCATION, '/') . '\b/', $block)) {
-    fail('Reserved named location already exists without installer markers.');
-}
-
-if ($mode === 'manual') {
-    echo "\nAdd this block inside the matching HTTPS server block:\n{$snippet}\nNo files changed.\n";
-    exit(0);
-}
-if (!$apply) {
-    echo "Dry run only. Re-run with --mode=auto --apply to apply.\n";
-    exit(0);
-}
-
-logEvent('Starting routing installation for ' . $domain . ' using ' . $realVhost);
-$backupDir = '/var/backups/dimensi-mitra/nginx';
-if (!is_dir($backupDir) && !mkdir($backupDir, 0700, true) && !is_dir($backupDir)) {
-    fail('Unable to create backup directory.');
-}
-chmod($backupDir, 0700);
-$backup = $backupDir . '/' . basename($realVhost) . '.' . date('Ymd-His') . '.bak';
-if (!copy($realVhost, $backup)) {
-    fail('Backup failed; no changes made.');
-}
-chmod($backup, 0600);
-
-$updated = substr($source, 0, $server['close']) . $snippet . substr($source, $server['close']);
 $temp = $realVhost . '.dimensi-mitra.tmp';
 $permissions = fileperms($realVhost);
 
