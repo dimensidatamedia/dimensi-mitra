@@ -10,7 +10,10 @@
 - Database-backed login throttling (8 failed attempts per email+IP pair in 15 minutes).
 - Audit events for authentication and account create/status-change actions.
 - Controlled CLI-only first Superadmin provisioning; password is prompted interactively.
-- Mitra role receives dashboard and sales-view baseline permissions only. Agent directory access is reserved for platform administrators.
+- Mitra role receives dashboard, sales-view, and assigned-router read permissions only. Agent directory access is reserved for platform administrators.
+- Router inventory accepts private RFC1918/IPv6 ULA VPN addresses only.
+- Router API credentials are encrypted with AES-256-GCM using a key derived from APP_KEY; plaintext passwords are never included in router listing queries.
+- Router-to-Mitra assignments retain history and enforce one active Mitra assignment per router.
 
 ## Current route map
 | Method | Path | Access |
@@ -21,6 +24,8 @@
 | POST | /logout | Authenticated + CSRF |
 | GET | /dashboard | `dashboard.view` |
 | GET | /accounts | `users.view` or `agents.view` |
+| GET | /routers | `routers.manage` or `routers.view` (Mitra receives assigned routers only) |
+| POST | /routers and `/routers/*` | `routers.manage` + CSRF |
 | POST | /accounts | `agents.create` for Mitra profile or `users.create` + `access.roles.manage` for Superadmin |
 | POST | /accounts/status | `agents.update` for Mitra or `users.suspend` for other accounts |
 
@@ -33,7 +38,8 @@
 
 ## Required integration and verification before production
 - Add automated tests for route guards, CSRF rejection, login throttling, account creation, and status changes.
-- Add tenant-scoped Mitra data access before implementing voucher, router, sales, invoice, or report endpoints. Never expose global records to a Mitra.
+- Add tenant-scoped Mitra data access before implementing voucher, sales, invoice, or report endpoints. Never expose global records to a Mitra.
+- Implement and test the RouterOS API transport adapter over the private VPN; no router connectivity test or live API request exists yet.
 - Add account edit, password reset, and role-assignment workflows with audit coverage.
 - Add a scheduled retention job for old `login_attempts`; retain `audit_logs` according to policy.
 - Configure HTTPS and set the session cookie Secure flag to true in production.
