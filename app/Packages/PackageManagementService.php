@@ -111,7 +111,7 @@ final class PackageManagementService
                  VALUES (:router, :package, :profile)'
             );
             $statement->execute(['router' => $routerId, 'package' => $packageId, 'profile' => $profileName]);
-        } catch (\\PDOException $exception) {
+        } catch (\PDOException $exception) {
             if ((string) $exception->getCode() === '23000') {
                 throw new RuntimeException('Paket atau nama profil tersebut sudah dipetakan pada router ini.');
             }
