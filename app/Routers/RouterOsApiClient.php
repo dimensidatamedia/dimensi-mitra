@@ -98,7 +98,7 @@ final class RouterOsApiClient
             if ($challenge === false) {
                 throw new RuntimeException('Challenge autentikasi router tidak valid.');
             }
-            $response = '00' . md5("\\x00" . $apiPassword . $challenge);
+            $response = '00' . md5("\x00" . $apiPassword . $challenge);
             $login = $this->talk(['/login', '=name=' . $apiUsername, '=response=' . $response]);
         }
 
