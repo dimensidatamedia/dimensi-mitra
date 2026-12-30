@@ -54,6 +54,20 @@ if ($method === 'GET' && $path === '/health') {
 try {
     SessionManager::start($secureCookie);
     $db = Database::connection($app['config']['database']);
+    // Revalidate account state on every request so suspended/deleted users lose existing sessions.
+    $sessionUser = AuthGuard::user();
+    if ($sessionUser !== null) {
+        $activeSession = $db->prepare(
+            "SELECT 1 FROM users
+             WHERE id = :id AND status = 'active' AND deleted_at IS NULL
+             LIMIT 1"
+        );
+        $activeSession->execute(['id' => (int) $sessionUser['id']]);
+        if ($activeSession->fetchColumn() === false) {
+            SessionManager::destroy();
+            SessionManager::start($secureCookie);
+        }
+    }
     $audit = new AuditLogger($db);
     $auth = new AuthService($db, new LoginThrottle($db), $audit);
     $gate = new PermissionGate($db);
