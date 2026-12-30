@@ -69,6 +69,65 @@ final class PackageManagementService
         }
     }
 
+    public function listMappings(): array
+    {
+        return $this->db->query(
+            "SELECT rpm.id, rpm.router_id, rpm.package_id, rpm.router_profile_name,
+                    r.code AS router_code, r.name AS router_name,
+                    p.code AS package_code, p.name AS package_name
+             FROM router_package_profiles rpm
+             INNER JOIN routers r ON r.id = rpm.router_id AND r.deleted_at IS NULL
+             INNER JOIN packages p ON p.id = rpm.package_id AND p.deleted_at IS NULL
+             ORDER BY r.name, p.name"
+        )->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function mapProfile(int $routerId, int $packageId, string $profileName): void
+    {
+        $profileName = trim($profileName);
+        if ($routerId < 1 || $packageId < 1 || $profileName === '' || mb_strlen($profileName) > 120) {
+            throw new RuntimeException('Data pemetaan profil tidak valid.');
+        }
+
+        $router = $this->db->prepare(
+            "SELECT id FROM routers WHERE id = :id AND status = 'active' AND deleted_at IS NULL"
+        );
+        $router->execute(['id' => $routerId]);
+        if ($router->fetchColumn() === false) {
+            throw new RuntimeException('Router tidak aktif atau tidak ditemukan.');
+        }
+
+        $package = $this->db->prepare(
+            "SELECT id FROM packages WHERE id = :id AND status = 'active' AND deleted_at IS NULL"
+        );
+        $package->execute(['id' => $packageId]);
+        if ($package->fetchColumn() === false) {
+            throw new RuntimeException('Paket tidak aktif atau tidak ditemukan.');
+        }
+
+        try {
+            $statement = $this->db->prepare(
+                'INSERT INTO router_package_profiles (router_id, package_id, router_profile_name)
+                 VALUES (:router, :package, :profile)'
+            );
+            $statement->execute(['router' => $routerId, 'package' => $packageId, 'profile' => $profileName]);
+        } catch (\\PDOException $exception) {
+            if ((string) $exception->getCode() === '23000') {
+                throw new RuntimeException('Paket atau nama profil tersebut sudah dipetakan pada router ini.');
+            }
+            throw $exception;
+        }
+    }
+
+    public function unmapProfile(int $mappingId): void
+    {
+        $statement = $this->db->prepare('DELETE FROM router_package_profiles WHERE id = :id');
+        $statement->execute(['id' => $mappingId]);
+        if ($statement->rowCount() !== 1) {
+            throw new RuntimeException('Pemetaan profil tidak ditemukan.');
+        }
+    }
+
     private function validate(array $input): array
     {
         $code = strtoupper(trim((string) ($input['code'] ?? '')));
