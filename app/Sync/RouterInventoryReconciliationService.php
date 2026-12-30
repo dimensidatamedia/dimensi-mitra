@@ -146,10 +146,10 @@ final class RouterInventoryReconciliationService
             try {
                 $upsert = $this->db->prepare(
                     "INSERT INTO sync_anomalies
-                        (router_id, voucher_id, anomaly_type, severity, fingerprint, username, details_json,
+                        (router_id, voucher_id, anomaly_type, severity, fingerprint, active_fingerprint, username, details_json,
                          status, first_seen_at, last_seen_at, occurrences)
                      VALUES
-                        (:router, :voucher, :type, :severity, :fingerprint, :username, :details,
+                        (:router, :voucher, :type, :severity, :fingerprint, :active_fingerprint, :username, :details,
                          'open', UTC_TIMESTAMP(), UTC_TIMESTAMP(), 1)
                      ON DUPLICATE KEY UPDATE
                         voucher_id = VALUES(voucher_id), severity = VALUES(severity),
@@ -169,6 +169,7 @@ final class RouterInventoryReconciliationService
                         'type' => $anomaly['type'],
                         'severity' => $anomaly['severity'],
                         'fingerprint' => $fingerprint,
+                        'active_fingerprint' => $fingerprint,
                         'username' => $anomaly['username'],
                         'details' => json_encode($anomaly['details'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
                     ]);
@@ -179,7 +180,7 @@ final class RouterInventoryReconciliationService
                 );
                 $open->execute(['router' => $routerId]);
                 $resolve = $this->db->prepare(
-                    "UPDATE sync_anomalies SET status = 'resolved', resolved_at = UTC_TIMESTAMP(),
+                    "UPDATE sync_anomalies SET status = 'resolved', active_fingerprint = NULL, resolved_at = UTC_TIMESTAMP(),
                      resolution_note = 'Tidak ditemukan pada hasil rekonsiliasi terbaru.'
                      WHERE id = :id AND status = 'open'"
                 );
