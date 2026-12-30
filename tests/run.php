@@ -8,8 +8,53 @@ use App\Security\SecretCipher;
 use App\Vouchers\VoucherSecretCipher;
 use App\Billing\BillingService;
 use App\Sync\RouterInventoryReconciliationService;
+use App\Routers\RouterOsCompatibility;
+use App\Routers\RouterOsApiClient;
 
 $tests = 0;
+$routerV6 = RouterOsCompatibility::parseVersion('6.49.18 (stable)');
+$assert($routerV6 === ['major' => 6, 'minor' => 49, 'patch' => 18, 'family' => 'v6'], 'RouterOS 6 version parsing');
+$routerV7 = RouterOsCompatibility::parseVersion('7.16.2 (stable)');
+$assert($routerV7 === ['major' => 7, 'minor' => 16, 'patch' => 2, 'family' => 'v7'], 'RouterOS 7 version parsing');
+$assert(RouterOsCompatibility::family('7.17.0 (long-term)') === 'v7', 'RouterOS v7 long-term channel classification');
+$assert(RouterOsCompatibility::family('6.49.18') === 'v6', 'RouterOS v6 classification');
+$assert(RouterOsCompatibility::family('5.26') === 'unsupported', 'unsupported RouterOS major version classification');
+$assert(RouterOsCompatibility::family(null) === 'unknown', 'missing RouterOS version classification');
+$assert(RouterOsCompatibility::uptimeSeconds('0s') === 0, 'zero tokenized uptime');
+$assert(RouterOsCompatibility::uptimeSeconds('1w2d3h4m5s') === 788645, 'compound RouterOS uptime');
+$assert(RouterOsCompatibility::uptimeSeconds('00:00:00') === 0, 'zero clock uptime');
+$assert(RouterOsCompatibility::uptimeSeconds('1d02:03:04') === 93784, 'day and clock uptime');
+$assert(RouterOsCompatibility::uptimeSeconds('2:05') === 125, 'minute and second uptime');
+$assert(RouterOsCompatibility::uptimeSeconds('not-an-uptime') === null, 'invalid uptime is not treated as usage');
+$assert(!RouterOsCompatibility::hasUsage('0s', 0, 0), 'zero uptime and counters do not trigger a first sale');
+$assert(RouterOsCompatibility::hasUsage('0s', 1, 0), 'traffic counter triggers usage with zero uptime');
+$assert(RouterOsCompatibility::hasUsage('1s', 0, 0), 'positive uptime triggers usage');
+$assert(!RouterOsCompatibility::hasUsage('invalid', -1, 'not-a-counter'), 'invalid usage data does not create a false positive');
+
+$apiClient = (new ReflectionClass(RouterOsApiClient::class))->newInstanceWithoutConstructor();
+$encodeLength = new ReflectionMethod(RouterOsApiClient::class, 'encodeLength');
+$lengthCases = [
+    0 => '00',
+    127 => '7f',
+    128 => '8080',
+    16383 => 'bfff',
+    16384 => 'c04000',
+    2097151 => 'dfffff',
+    2097152 => 'e0200000',
+    268435455 => 'efffffff',
+    268435456 => 'f010000000',
+];
+foreach ($lengthCases as $length => $expectedHex) {
+    $assert(bin2hex($encodeLength->invoke($apiClient, $length)) === $expectedHex, 'RouterOS API length encoding boundary ' . $length);
+}
+$invalidLengthRejected = false;
+try {
+    $encodeLength->invoke($apiClient, -1);
+} catch (ReflectionException|RuntimeException) {
+    $invalidLengthRejected = true;
+}
+$assert($invalidLengthRejected, 'negative RouterOS API word length is rejected');
+
 $assert = static function (bool $condition, string $message) use (&$tests): void {
     $tests++;
     if (!$condition) {
