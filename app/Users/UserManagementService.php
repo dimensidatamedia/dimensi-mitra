@@ -112,13 +112,59 @@ final class UserManagementService
             throw new RuntimeException('Status akun tidak valid.');
         }
 
-        $statement = $this->db->prepare(
-            'UPDATE users SET status = :status, updated_at = UTC_TIMESTAMP() WHERE id = :id AND deleted_at IS NULL'
-        );
-        $statement->execute(['status' => $status, 'id' => $userId]);
+        $this->db->beginTransaction();
 
-        if ($statement->rowCount() !== 1) {
-            throw new RuntimeException('Akun tidak ditemukan atau tidak berubah.');
+        try {
+            $target = $this->db->prepare(
+                "SELECT u.id,
+                        EXISTS(
+                            SELECT 1 FROM user_roles ur
+                            INNER JOIN roles r ON r.id = ur.role_id
+                            WHERE ur.user_id = u.id AND r.slug = 'superadmin'
+                        ) AS is_superadmin
+                 FROM users u
+                 WHERE u.id = :id AND u.deleted_at IS NULL
+                 FOR UPDATE"
+            );
+            $target->execute(['id' => $userId]);
+            $account = $target->fetch(PDO::FETCH_ASSOC);
+
+            if (!is_array($account)) {
+                throw new RuntimeException('Akun tidak ditemukan.');
+            }
+
+            if ((bool) $account['is_superadmin'] && $status !== 'active') {
+                $activeAdmins = (int) $this->db->query(
+                    "SELECT COUNT(DISTINCT u.id)
+                     FROM users u
+                     INNER JOIN user_roles ur ON ur.user_id = u.id
+                     INNER JOIN roles r ON r.id = ur.role_id
+                     WHERE r.slug = 'superadmin'
+                       AND u.status = 'active'
+                       AND u.deleted_at IS NULL"
+                )->fetchColumn();
+
+                if ($activeAdmins <= 1) {
+                    throw new RuntimeException('Tidak dapat menonaktifkan Superadmin aktif terakhir.');
+                }
+            }
+
+            $statement = $this->db->prepare(
+                'UPDATE users SET status = :status, updated_at = UTC_TIMESTAMP() WHERE id = :id'
+            );
+            $statement->execute(['status' => $status, 'id' => $userId]);
+
+            $agentStatement = $this->db->prepare(
+                'UPDATE agents SET status = :status, updated_at = UTC_TIMESTAMP() WHERE user_id = :id AND deleted_at IS NULL'
+            );
+            $agentStatement->execute(['status' => $status, 'id' => $userId]);
+
+            $this->db->commit();
+        } catch (\\Throwable $exception) {
+            if ($this->db->inTransaction()) {
+                $this->db->rollBack();
+            }
+            throw $exception;
         }
     }
 
