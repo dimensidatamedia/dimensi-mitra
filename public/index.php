@@ -131,6 +131,9 @@ try {
         if ($gate->allows((int) $user['id'], 'users.view') || $gate->allows((int) $user['id'], 'agents.view')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Manajemen akun</h2><p>Kelola akun platform dan profil Mitra.</p></div><a class="button" href="/accounts">Buka akun</a></div></section>';
         }
+        if ($gate->allows((int) $user['id'], 'routers.manage') || $gate->allows((int) $user['id'], 'routers.view')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Router MikroTik</h2><p>Kelola router VPN atau lihat router yang ditugaskan kepada Anda.</p></div><a class="button" href="/routers">Buka router</a></div></section>';
+        }
         $page('Dashboard', $body);
         exit;
     }
