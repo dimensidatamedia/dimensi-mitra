@@ -10,7 +10,7 @@ on:
       - main
 
 jobs:
-  validate:
+  manifest-and-tests:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -29,8 +29,44 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist
 
-      - name: PHP syntax check
-        run: find app bootstrap bin config public tests -type f -name '*.php' -print0 | xargs -0 -n1 php -l
-
       - name: Run security checks
         run: composer test
+
+  php-lint:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        file:
+          - app/Core/Database.php
+          - app/Security/AuditLogger.php
+          - app/Security/AuthGuard.php
+          - app/Security/AuthService.php
+          - app/Security/CsrfToken.php
+          - app/Security/LoginThrottle.php
+          - app/Security/PasswordHasher.php
+          - app/Security/PermissionGate.php
+          - app/Security/SecretCipher.php
+          - app/Users/UserManagementService.php
+          - app/Routers/RouterManagementService.php
+          - app/Routers/RouterOsApiClient.php
+          - app/Routers/RouterConnectionService.php
+          - bootstrap/app.php
+          - bin/provision-superadmin.php
+          - config/app.php
+          - config/database.php
+          - public/index.php
+          - tests/run.php
+    name: PHP lint (${{ matrix.file }})
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          coverage: none
+
+      - name: Check syntax
+        run: php -l "${{ matrix.file }}"
