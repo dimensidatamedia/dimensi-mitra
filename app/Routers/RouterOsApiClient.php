@@ -312,6 +312,9 @@ final class RouterOsApiClient
 
     private function encodeLength(int $length): string
     {
+        if ($length < 0 || $length > 0xffffffff) {
+            throw new RuntimeException('Panjang kata API RouterOS berada di luar rentang protokol.');
+        }
         if ($length < 0x80) return chr($length);
         if ($length < 0x4000) return chr(($length >> 8) | 0x80) . chr($length & 0xff);
         if ($length < 0x200000) return chr(($length >> 16) | 0xc0) . chr(($length >> 8) & 0xff) . chr($length & 0xff);
