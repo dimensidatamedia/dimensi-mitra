@@ -134,6 +134,9 @@ try {
         if ($gate->allows((int) $user['id'], 'routers.manage') || $gate->allows((int) $user['id'], 'routers.view')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Router MikroTik</h2><p>Kelola router VPN atau lihat router yang ditugaskan kepada Anda.</p></div><a class="button" href="/routers">Buka router</a></div></section>';
         }
+        if ($gate->allows((int) $user['id'], 'packages.manage')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Paket Hotspot</h2><p>Atur masa aktif, kuota, HPP, dan harga jual paket.</p></div><a class="button" href="/packages">Kelola paket</a></div></section>';
+        }
         $page('Dashboard', $body);
         exit;
     }
@@ -369,6 +372,65 @@ try {
         }
 
         header('Location: /routers', true, 303);
+        exit;
+    }
+
+    if ($method === 'GET' && $path === '/packages') {
+        $actor = AuthGuard::requirePermission($gate, 'packages.manage');
+        $packages = new \\App\\Packages\\PackageManagementService($db);
+        $rows = $packages->list();
+        $body = '<div class="top"><div><h1>Paket Hotspot</h1><p>Master paket dan harga komersial DIMENSI MITRA.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body .= '<section class="panel"><h2>Tambah paket</h2><form method="post" action="/packages">' . $csrf() .
+            '<div class="grid"><div><label>Kode paket</label><input name="code" maxlength="40" pattern="[A-Za-z0-9_-]{3,40}" required></div>' .
+            '<div><label>Nama paket</label><input name="name" maxlength="120" required></div>' .
+            '<div><label>Masa aktif (detik, 0 = tanpa batas)</label><input type="number" name="validity_seconds" min="0" step="1" value="0" required></div>' .
+            '<div><label>Batas kuota (byte, 0 = tanpa batas)</label><input type="number" name="data_limit_bytes" min="0" step="1" value="0" required></div>' .
+            '<div><label>HPP (Rp)</label><input type="number" name="hpp_price" min="0" step="0.01" required></div>' .
+            '<div><label>Harga jual (Rp)</label><input type="number" name="sell_price" min="0" step="0.01" required></div></div>' .
+            '<p class="muted">Harga jual wajib sama dengan atau lebih tinggi dari HPP. Profil MikroTik dipetakan per router pada tahap berikutnya.</p><button type="submit">Simpan paket</button></form></section>';
+        $body .= '<section class="panel"><h2>Daftar paket</h2><div style="overflow-x:auto"><table><thead><tr><th>Kode / Nama</th><th>Masa aktif</th><th>Kuota</th><th>HPP</th><th>Harga jual</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+        foreach ($rows as $row) {
+            $body .= '<tr><td><strong>' . $escape($row['code']) . '</strong><br>' . $escape($row['name']) . '</td>' .
+                '<td>' . $escape($row['validity_seconds']) . ' dtk</td><td>' . $escape($row['data_limit_bytes']) . ' byte</td>' .
+                '<td>Rp ' . $escape(number_format((float) $row['hpp_price'], 0, ',', '.')) . '</td>' .
+                '<td>Rp ' . $escape(number_format((float) $row['sell_price'], 0, ',', '.')) . '</td><td>' . $escape($row['status']) . '</td><td>' .
+                '<form method="post" action="/packages/status">' . $csrf() . '<input type="hidden" name="package_id" value="' . $escape($row['id']) . '">' .
+                '<input type="hidden" name="status" value="' . ($row['status'] === 'active' ? 'inactive' : 'active') . '">' .
+                '<button class="secondary" type="submit">' . ($row['status'] === 'active' ? 'Nonaktifkan' : 'Aktifkan') . '</button></form></td></tr>';
+        }
+        if ($rows === []) $body .= '<tr><td colspan="7">Belum ada paket.</td></tr>';
+        $body .= '</tbody></table></div></section>';
+        $page('Paket Hotspot', $body);
+        exit;
+    }
+
+    if ($method === 'POST' && in_array($path, ['/packages', '/packages/status'], true)) {
+        $actor = AuthGuard::requirePermission($gate, 'packages.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+        $packages = new \\App\\Packages\\PackageManagementService($db);
+        if ($path === '/packages') {
+            $packageId = $packages->create([
+                'code' => $_POST['code'] ?? '',
+                'name' => $_POST['name'] ?? '',
+                'validity_seconds' => $_POST['validity_seconds'] ?? 0,
+                'data_limit_bytes' => $_POST['data_limit_bytes'] ?? 0,
+                'hpp_price' => $_POST['hpp_price'] ?? null,
+                'sell_price' => $_POST['sell_price'] ?? null,
+            ], (int) $actor['id']);
+            $audit->record((int) $actor['id'], 'package.created', 'package', (string) $packageId);
+            $_SESSION['_flash'] = 'Paket berhasil dibuat.';
+        } else {
+            $packageId = filter_var($_POST['package_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$packageId) throw new RuntimeException('Paket tidak valid.');
+            $status = (string) ($_POST['status'] ?? '');
+            $packages->setStatus((int) $packageId, $status);
+            $audit->record((int) $actor['id'], 'package.status_changed', 'package', (string) $packageId, ['status' => $status]);
+            $_SESSION['_flash'] = 'Status paket diperbarui.';
+        }
+        header('Location: /packages', true, 303);
         exit;
     }
 
