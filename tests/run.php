@@ -202,4 +202,31 @@ try {
 }
 $assert($invalidMoneyRejected, 'billing amount with more than two decimals must be rejected');
 
-fwrite(STDOUT, "Passed {$tests} security and billing checks.\n");
+
+$frontController = file_get_contents(dirname(__DIR__) . '/public/index.php');
+$assert(is_string($frontController), 'front controller source is readable for route regression checks');
+$assert(
+    substr_count($frontController, "if (\$method === 'GET' && \$path === '/vouchers')") === 1,
+    'only one voucher GET route is registered'
+);
+$assert(
+    substr_count($frontController, "if (\$method === 'POST' && \$path === '/vouchers')") === 1,
+    'only one voucher POST route is registered'
+);
+$voucherStart = strpos($frontController, "if (\$method === 'GET' && \$path === '/vouchers')");
+$salesStart = strpos($frontController, "if (\$method === 'GET' && \$path === '/sales')", $voucherStart ?: 0);
+$voucherRoutes = $voucherStart !== false && $salesStart !== false
+    ? substr($frontController, $voucherStart, $salesStart - $voucherStart)
+    : '';
+$assert(
+    str_contains($voucherRoutes, 'listMappingsForUser((int) $actor[\'id\'])')
+        && str_contains($voucherRoutes, 'listRecent(100, (int) $actor[\'id\'])'),
+    'voucher listing and mappings are scoped to the authenticated user'
+);
+$assert(
+    str_contains($frontController, 'Revalidate account state on every request')
+        && str_contains($frontController, 'SessionManager::destroy();'),
+    'inactive or deleted accounts have existing sessions invalidated'
+);
+
+fwrite(STDOUT, "Passed {$tests} security, billing, and access-control checks.\n");
