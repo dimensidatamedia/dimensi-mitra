@@ -27,6 +27,14 @@ final class VoucherManagementService
             throw new RuntimeException('Prefix hanya boleh 1–8 karakter A–Z atau 0–9.');
         }
 
+        $isSuperadmin = $this->isSuperadmin($actorId);
+        $agentId = $isSuperadmin ? null : $this->agentIdForUser($actorId);
+        if (!$isSuperadmin && $agentId === null) throw new RuntimeException('Akun Mitra aktif tidak ditemukan.');
+
+        $assignmentScope = $isSuperadmin ? '' : ' AND EXISTS (
+            SELECT 1 FROM router_agent_assignments scope
+            WHERE scope.router_id = r.id AND scope.agent_id = :scope_agent AND scope.ended_at IS NULL
+        )';
         $statement = $this->db->prepare(
             "SELECT r.id AS router_id, r.vpn_address, r.api_port, r.api_tls,
                     rpm.router_profile_name, p.id AS package_id, p.code, p.name,
@@ -37,9 +45,11 @@ final class VoucherManagementService
              INNER JOIN router_package_profiles rpm ON rpm.router_id = r.id AND rpm.package_id = :package_id
              INNER JOIN packages p ON p.id = rpm.package_id
              WHERE r.id = :router_id AND r.status = 'active' AND r.deleted_at IS NULL
-               AND p.status = 'active' AND p.deleted_at IS NULL"
+               AND p.status = 'active' AND p.deleted_at IS NULL" . $assignmentScope
         );
-        $statement->execute(['router_id' => $routerId, 'package_id' => $packageId]);
+        $queryParams = ['router_id' => $routerId, 'package_id' => $packageId];
+        if (!$isSuperadmin) $queryParams['scope_agent'] = $agentId;
+        $statement->execute($queryParams);
         $mapping = $statement->fetch(PDO::FETCH_ASSOC);
         if (!is_array($mapping)) throw new RuntimeException('Router aktif dan pemetaan profil paket tidak ditemukan.');
 
@@ -128,19 +138,80 @@ final class VoucherManagementService
         return ['created' => $created, 'errors' => $errors];
     }
 
-    public function listRecent(int $limit = 100): array
+    public function listMappingsForUser(int $userId): array
+    {
+        if ($this->isSuperadmin($userId)) {
+            return $this->db->query(
+                "SELECT rpm.id, rpm.router_id, rpm.package_id, rpm.router_profile_name,
+                        r.code AS router_code, r.name AS router_name,
+                        p.code AS package_code, p.name AS package_name
+                 FROM router_package_profiles rpm
+                 INNER JOIN routers r ON r.id = rpm.router_id AND r.deleted_at IS NULL AND r.status = 'active'
+                 INNER JOIN packages p ON p.id = rpm.package_id AND p.deleted_at IS NULL AND p.status = 'active'
+                 ORDER BY r.name, p.name"
+            )->fetchAll(PDO::FETCH_ASSOC);
+        }
+
+        $agentId = $this->agentIdForUser($userId);
+        if ($agentId === null) return [];
+        $statement = $this->db->prepare(
+            "SELECT rpm.id, rpm.router_id, rpm.package_id, rpm.router_profile_name,
+                    r.code AS router_code, r.name AS router_name,
+                    p.code AS package_code, p.name AS package_name
+             FROM router_package_profiles rpm
+             INNER JOIN routers r ON r.id = rpm.router_id AND r.deleted_at IS NULL AND r.status = 'active'
+             INNER JOIN packages p ON p.id = rpm.package_id AND p.deleted_at IS NULL AND p.status = 'active'
+             INNER JOIN router_agent_assignments ra ON ra.router_id = r.id
+             WHERE ra.agent_id = :agent AND ra.ended_at IS NULL
+             ORDER BY r.name, p.name"
+        );
+        $statement->execute(['agent' => $agentId]);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    public function listRecent(int $limit = 100, ?int $userId = null): array
     {
         $limit = max(1, min(200, $limit));
-        return $this->db->query(
+        $scope = '';
+        $params = [];
+        if ($userId !== null && !$this->isSuperadmin($userId)) {
+            $agentId = $this->agentIdForUser($userId);
+            if ($agentId === null) return [];
+            $scope = ' WHERE v.owner_agent_id = :agent';
+            $params['agent'] = $agentId;
+        }
+        $statement = $this->db->prepare(
             "SELECT v.id, v.username, v.router_profile_name, v.package_code_snapshot,
                     v.package_name_snapshot, v.status, v.last_error, v.created_at,
                     r.code AS router_code, r.name AS router_name,
                     a.code AS agent_code, a.display_name AS agent_name
              FROM vouchers v
              INNER JOIN routers r ON r.id = v.router_id
-             LEFT JOIN agents a ON a.id = v.owner_agent_id
-             ORDER BY v.id DESC LIMIT " . $limit
-        )->fetchAll(PDO::FETCH_ASSOC);
+             LEFT JOIN agents a ON a.id = v.owner_agent_id" . $scope .
+            " ORDER BY v.id DESC LIMIT " . $limit
+        );
+        $statement->execute($params);
+        return $statement->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function isSuperadmin(int $userId): bool
+    {
+        $statement = $this->db->prepare(
+            "SELECT 1 FROM user_roles ur INNER JOIN roles r ON r.id = ur.role_id
+             WHERE ur.user_id = :user AND r.slug = 'superadmin' LIMIT 1"
+        );
+        $statement->execute(['user' => $userId]);
+        return $statement->fetchColumn() !== false;
+    }
+
+    private function agentIdForUser(int $userId): ?int
+    {
+        $statement = $this->db->prepare(
+            "SELECT id FROM agents WHERE user_id = :user AND status = 'active' AND deleted_at IS NULL"
+        );
+        $statement->execute(['user' => $userId]);
+        $id = $statement->fetchColumn();
+        return $id === false ? null : (int) $id;
     }
 
     private function newUsername(string $prefix): string
