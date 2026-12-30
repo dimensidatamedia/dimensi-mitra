@@ -191,46 +191,48 @@ try {
         $roleQuery->execute(['id' => $user['id']]);
         $roles = (string) ($roleQuery->fetchColumn() ?: 'Pengguna');
         $body = '<div class="top"><div><h1>Dashboard</h1><p>Selamat datang, ' . $escape($user['name']) . '.</p></div></div>' . $flashHtml;
-        $body .= '<section class="grid"><div class="panel"><div class="muted">Akun</div><div class="text-strong">' . $escape($user['name']) . '</div><p>' . $escape($user['email']) . '</p></div><div class="panel"><div class="muted">Hak akses</div><div class="text-strong">' . $escape($roles) . '</div><p>Kontrol akses berbasis role dan permission.</p></div></section>';
+        $body .= '<section class="grid"><div class="panel"><div class="muted">Akun</div><div class="text-strong">' . $escape($user['name']) . '</div><p>' . $escape($user['email']) . '</p></div><div class="panel"><div class="muted">Hak akses</div><div class="text-strong">' . $escape($roles) . '</div><p>Kontrol akses berbasis role dan permission.</p></div></article>';
+        $body .= '<div class="module-grid">';
         if ($gate->allows((int) $user['id'], 'users.view') || $gate->allows((int) $user['id'], 'agents.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Manajemen akun</h2><p>Kelola akun platform dan profil Mitra.</p></div><a class="button" href="/accounts">Buka akun</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Manajemen akun</h2><p>Kelola akun platform dan profil Mitra.</p></div><a class="button" href="/accounts">Buka akun</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'routers.manage') || $gate->allows((int) $user['id'], 'routers.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Router MikroTik</h2><p>Kelola router VPN atau lihat router yang ditugaskan kepada Anda.</p></div><a class="button" href="/routers">Buka router</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Router MikroTik</h2><p>Kelola router VPN atau lihat router yang ditugaskan kepada Anda.</p></div><a class="button" href="/routers">Buka router</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'packages.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Paket Hotspot</h2><p>Atur masa aktif, kuota, HPP, dan harga jual paket.</p></div><a class="button" href="/packages">Kelola paket</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Paket Hotspot</h2><p>Atur masa aktif, kuota, HPP, dan harga jual paket.</p></div><a class="button" href="/packages">Kelola paket</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'vouchers.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Voucher Hotspot</h2><p>Buat akun voucher pada router sesuai pemetaan profil paket.</p></div><a class="button" href="/vouchers">Generator voucher</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Voucher Hotspot</h2><p>Buat akun voucher pada router sesuai pemetaan profil paket.</p></div><a class="button" href="/vouchers">Generator voucher</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'sales.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Penjualan</h2><p>Riwayat voucher yang pertama kali digunakan.</p></div><a class="button" href="/sales">Lihat penjualan</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Penjualan</h2><p>Riwayat voucher yang pertama kali digunakan.</p></div><a class="button" href="/sales">Lihat penjualan</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'sync.run')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Sync Center</h2><p>Pantau sinkronisasi router dan pencatatan penjualan.</p></div><a class="button" href="/sync">Buka Sync Center</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Sync Center</h2><p>Pantau sinkronisasi router dan pencatatan penjualan.</p></div><a class="button" href="/sync">Buka Sync Center</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'sync.anomalies.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Anomaly Center</h2><p>Tinjau perbedaan inventaris voucher SQL dan MikroTik.</p></div><a class="button" href="/anomalies">Buka Anomaly Center</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Anomaly Center</h2><p>Tinjau perbedaan inventaris voucher SQL dan MikroTik.</p></div><a class="button" href="/anomalies">Buka Anomaly Center</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'invoices.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Invoice & Pembayaran</h2><p>Tagihan HPP Mitra dan pencatatan pembayaran.</p></div><a class="button" href="/invoices">Buka billing</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Invoice & Pembayaran</h2><p>Tagihan HPP Mitra dan pencatatan pembayaran.</p></div><a class="button" href="/invoices">Buka billing</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'reports.view') || $gate->allows((int) $user['id'], 'reports.publish')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Laporan</h2><p>Publikasi snapshot laporan penjualan yang dapat dibaca Mitra.</p></div><a class="button" href="/reports">Buka laporan</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Laporan</h2><p>Publikasi snapshot laporan penjualan yang dapat dibaca Mitra.</p></div><a class="button" href="/reports">Buka laporan</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'printing.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Kontrol Cetak</h2><p>Atur izin cetak global dan template laporan.</p></div><a class="button" href="/print-settings">Pengaturan cetak</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Kontrol Cetak</h2><p>Atur izin cetak global dan template laporan.</p></div><a class="button" href="/print-settings">Pengaturan cetak</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'monitoring.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Monitoring</h2><p>Kesehatan database, antrean sinkronisasi, router, dan backup.</p></div><a class="button" href="/monitoring">Buka monitoring</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Monitoring</h2><p>Kesehatan database, antrean sinkronisasi, router, dan backup.</p></div><a class="button" href="/monitoring">Buka monitoring</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'audit.view')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Audit Log</h2><p>Riwayat aktivitas dan perubahan penting platform.</p></div><a class="button" href="/audit">Lihat audit</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Audit Log</h2><p>Riwayat aktivitas dan perubahan penting platform.</p></div><a class="button" href="/audit">Lihat audit</a></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'backups.manage')) {
-            $body .= '<section class="panel"><div class="top"><div><h2>Backup & Restore</h2><p>Arsip database terenkripsi dan panduan pemulihan.</p></div><a class="button" href="/backups">Kelola backup</a></div></section>';
+            $body .= '<article class="panel module-card"><div class="top"><div><h2>Backup & Restore</h2><p>Arsip database terenkripsi dan panduan pemulihan.</p></div><a class="button" href="/backups">Kelola backup</a></div></article>';
         }
+        $body .= '</div>';
         $page('Dashboard', $body);
         exit;
     }
