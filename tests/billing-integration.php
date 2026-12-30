@@ -97,6 +97,7 @@ $otherUserId = (int) $db->lastInsertId();
 $db->prepare("INSERT INTO agents (user_id, code, display_name, status) VALUES (:user, :code, 'Other Mitra', 'active')")
     ->execute(['user' => $otherUserId, 'code' => 'OT-' . strtoupper(bin2hex(random_bytes(3)))]);
 $otherAgentId = (int) $db->lastInsertId();
+$assert(count($billing->listInvoicesForUser($otherUserId, 10)) === 0, 'Mitra cannot see another Mitra invoice');
 $otherPayment = $billing->recordPayment($otherAgentId, '25.00', 'TEST-CROSS-TENANT', 'integration test', $adminId);
 $crossTenantRejected = false;
 try {
