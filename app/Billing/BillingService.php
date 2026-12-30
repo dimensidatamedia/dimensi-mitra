@@ -71,10 +71,6 @@ final class BillingService
             $row['balance_amount'] = number_format(max(0, (float) $row['total_amount'] - (float) $row['paid_amount']), 2, '.', '');
             $row['status_display'] = $row['status'] === 'void' ? 'void' :
                 ((float) $row['balance_amount'] <= 0 ? 'paid' : ((float) $row['paid_amount'] > 0 ? 'partial' : 'issued'));
-            if ($row['status'] !== 'void' && $row['status_display'] !== $row['status']) {
-                $update = $this->db->prepare('UPDATE invoices SET status = :status WHERE id = :id AND status <> \'void\'');
-                $update->execute(['status' => $row['status_display'], 'id' => $row['id']]);
-            }
         }
         unset($row);
         return $rows;
@@ -221,8 +217,8 @@ final class BillingService
             );
             $invoiceBalanceQuery->execute(['id' => $invoiceId]);
             $invoiceBalance = (string) $invoiceBalanceQuery->fetchColumn();
-            if (bccomp($value, $paymentBalance, 2) === 1) throw new RuntimeException('Alokasi melebihi sisa pembayaran.');
-            if (bccomp($value, $invoiceBalance, 2) === 1) throw new RuntimeException('Alokasi melebihi sisa tagihan.');
+            if ($this->compareMoney($value, $paymentBalance) > 0) throw new RuntimeException('Alokasi melebihi sisa pembayaran.');
+            if ($this->compareMoney($value, $invoiceBalance) > 0) throw new RuntimeException('Alokasi melebihi sisa tagihan.');
 
             $insert = $this->db->prepare('INSERT INTO payment_allocations (payment_id, invoice_id, amount, created_by) VALUES (:payment, :invoice, :amount, :actor)');
             $insert->execute(['payment' => $paymentId, 'invoice' => $invoiceId, 'amount' => $value, 'actor' => $actorId]);
@@ -248,7 +244,7 @@ final class BillingService
             $used = $this->db->prepare('SELECT CAST(COALESCE(SUM(amount), 0) AS DECIMAL(14,2)) FROM payment_allocation_reversals WHERE allocation_id = :id');
             $used->execute(['id' => $allocationId]);
             $remaining = number_format((float) $allocation['amount'] - (float) $used->fetchColumn(), 2, '.', '');
-            if (bccomp($value, $remaining, 2) === 1) throw new RuntimeException('Pembalikan melebihi nilai alokasi tersisa.');
+            if ($this->compareMoney($value, $remaining) > 0) throw new RuntimeException('Pembalikan melebihi nilai alokasi tersisa.');
             $insert = $this->db->prepare('INSERT INTO payment_allocation_reversals (allocation_id, amount, reason, created_by) VALUES (:id, :amount, :reason, :actor)');
             $insert->execute(['id' => $allocationId, 'amount' => $value, 'reason' => mb_substr($reason, 0, 500), 'actor' => $actorId]);
             $this->refreshInvoiceStatus((int) $allocation['invoice_id']);
@@ -289,11 +285,14 @@ final class BillingService
     private function refreshInvoiceStatus(int $invoiceId): void
     {
         $query = $this->db->prepare(
-            "SELECT i.total_amount - COALESCE(SUM(pa.amount), 0) + COALESCE(SUM(ar.amount), 0) AS balance,
-                COALESCE(SUM(pa.amount), 0) - COALESCE(SUM(ar.amount), 0) AS paid
-             FROM invoices i LEFT JOIN payment_allocations pa ON pa.invoice_id = i.id
-             LEFT JOIN payment_allocation_reversals ar ON ar.allocation_id = pa.id
-             WHERE i.id = :id GROUP BY i.id"
+            "SELECT i.total_amount
+                - COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa WHERE pa.invoice_id = i.id), 0)
+                + COALESCE((SELECT SUM(ar.amount) FROM payment_allocation_reversals ar
+                    JOIN payment_allocations pa2 ON pa2.id = ar.allocation_id WHERE pa2.invoice_id = i.id), 0) AS balance,
+                COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa WHERE pa.invoice_id = i.id), 0)
+                - COALESCE((SELECT SUM(ar.amount) FROM payment_allocation_reversals ar
+                    JOIN payment_allocations pa2 ON pa2.id = ar.allocation_id WHERE pa2.invoice_id = i.id), 0) AS paid
+             FROM invoices i WHERE i.id = :id"
         );
         $query->execute(['id' => $invoiceId]);
         $row = $query->fetch(PDO::FETCH_ASSOC);
@@ -301,6 +300,46 @@ final class BillingService
         $status = (float) $row['balance'] <= 0 ? 'paid' : ((float) $row['paid'] > 0 ? 'partial' : 'issued');
         $update = $this->db->prepare("UPDATE invoices SET status = :status WHERE id = :id AND status <> 'void'");
         $update->execute(['status' => $status, 'id' => $invoiceId]);
+    }
+
+    public function reversePayment(int $paymentId, string $amount, string $reason, int $actorId): void
+    {
+        $value = $this->money($amount);
+        if ($paymentId < 1 || $actorId < 1 || trim($reason) === '' || (float) $value <= 0) {
+            throw new RuntimeException('Data pembalikan pembayaran tidak valid.');
+        }
+        $this->db->beginTransaction();
+        try {
+            $query = $this->db->prepare("SELECT * FROM payments WHERE id = :id AND status = 'confirmed' FOR UPDATE");
+            $query->execute(['id' => $paymentId]);
+            $payment = $query->fetch(PDO::FETCH_ASSOC);
+            if (!$payment) throw new RuntimeException('Pembayaran tidak ditemukan atau sudah dibalik.');
+            $balanceQuery = $this->db->prepare(
+                "SELECT CAST(p.amount
+                    - COALESCE((SELECT SUM(pr.amount) FROM payment_reversals pr WHERE pr.payment_id = p.id), 0)
+                    - COALESCE((SELECT SUM(pa.amount) FROM payment_allocations pa WHERE pa.payment_id = p.id), 0)
+                    + COALESCE((SELECT SUM(ar.amount) FROM payment_allocation_reversals ar
+                        JOIN payment_allocations pa2 ON pa2.id = ar.allocation_id WHERE pa2.payment_id = p.id), 0)
+                    AS DECIMAL(14,2)) FROM payments p WHERE p.id = :id"
+            );
+            $balanceQuery->execute(['id' => $paymentId]);
+            $available = (string) $balanceQuery->fetchColumn();
+            if ($this->compareMoney($value, $available) > 0) {
+                throw new RuntimeException('Pembalikan hanya dapat menggunakan dana yang belum dialokasikan.');
+            }
+            $insert = $this->db->prepare('INSERT INTO payment_reversals (payment_id, amount, reason, created_by) VALUES (:id, :amount, :reason, :actor)');
+            $insert->execute(['id' => $paymentId, 'amount' => $value, 'reason' => mb_substr($reason, 0, 500), 'actor' => $actorId]);
+            $this->db->commit();
+        } catch (Throwable $exception) {
+            if ($this->db->inTransaction()) $this->db->rollBack();
+            throw $exception;
+        }
+    }
+
+    private function compareMoney(string $left, string $right): int
+    {
+        $toCents = static fn (string $value): int => (int) round((float) $value * 100);
+        return $toCents($left) <=> $toCents($right);
     }
 
     private function money(string $amount): string
