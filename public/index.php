@@ -445,7 +445,7 @@ try {
         } else {
             $body .= '<p class="muted">Tambahkan router aktif dan paket aktif terlebih dahulu.</p>';
         }
-        $body .= '<div style="overflow-x:auto"><table><thead><tr><th>Router</th><th>Paket DIMENSI MITRA</th><th>Profil MikroTik</th><th>Aksi</th></tr></thead><tbody>';
+        $body .= '<div style="overflow-x:auto"><table><thead><tr><th>Router</th><th>Paket DIMENSI MITRA</th><th>Profil MikroTik</th><th>Aksi</th><th>Cetak</th></tr></thead><tbody>';
         foreach ($mappings as $mapping) {
             $body .= '<tr><td>' . $escape($mapping['router_code'] . ' — ' . $mapping['router_name']) . '</td><td>' .
                 $escape($mapping['package_code'] . ' — ' . $mapping['package_name']) . '</td><td>' .
@@ -911,7 +911,7 @@ try {
         }
         $snapshot = $report['snapshot'] ?? [];
         $summary = $snapshot['summary'] ?? [];
-        $formatMoney = static fn (mixed $value): string => 'Rp ' . number_format((float) $value, 0, ',', '.');
+        $formatMoney = static fn (mixed $value): string => 'Rp ' . number_format((float) $value, 2, ',', '.');
         $orientation = $template['orientation'] === 'landscape' ? 'landscape' : 'portrait';
         $paper = $template['page_size'] === 'LETTER' ? 'Letter' : 'A4';
         header('Content-Type: text/html; charset=utf-8');
