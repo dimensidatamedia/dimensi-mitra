@@ -163,7 +163,7 @@ final class UserManagementService
             $agentStatement->execute(['status' => $status, 'id' => $userId]);
 
             $this->db->commit();
-        } catch (\\Throwable $exception) {
+        } catch (\Throwable $exception) {
             if ($this->db->inTransaction()) {
                 $this->db->rollBack();
             }
