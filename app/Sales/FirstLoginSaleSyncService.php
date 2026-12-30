@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace App\\Sales;
+namespace App\Sales;
 
-use App\\Routers\\RouterManagementService;
-use App\\Routers\\RouterOsApiClient;
+use App\Routers\RouterManagementService;
+use App\Routers\RouterOsApiClient;
 use DateTimeImmutable;
 use DateTimeZone;
 use PDO;
@@ -49,7 +49,7 @@ final class FirstLoginSaleSyncService
                 );
                 if ($record['created']) $result['created']++;
                 else $result['already_recorded']++;
-            } catch (\\Throwable $exception) {
+            } catch (\Throwable $exception) {
                 $result['errors'][] = [
                     'username' => $user['username'],
                     'message' => mb_substr($exception->getMessage(), 0, 300),
