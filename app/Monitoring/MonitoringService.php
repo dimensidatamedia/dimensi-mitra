@@ -65,13 +65,19 @@ final class MonitoringService
 
         $save = $this->db->prepare(
             'INSERT INTO monitoring_checks (check_key, status, details_json, checked_at)
-             VALUES (:key, :status, :details, UTC_TIMESTAMP())'
+             SELECT :key, :status, :details, UTC_TIMESTAMP()
+             WHERE NOT EXISTS (
+                SELECT 1 FROM monitoring_checks
+                WHERE check_key = :recent_key
+                  AND checked_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 5 MINUTE)
+             )'
         );
         foreach ($checks as $check) {
             $save->execute([
                 'key' => $check['key'],
                 'status' => $check['status'],
                 'details' => json_encode($check, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES),
+                'recent_key' => $check['key'],
             ]);
         }
 
