@@ -3,18 +3,6 @@ set -Eeuo pipefail
 
 # Read-only diagnostics for DIMENSI MITRA. No credentials, env files, or log contents are printed.
 section() { printf '\n===== %s =====\n' "$1"; }
-run_check() {
-  local label="$1"; shift
-  printf '%-28s' "$label"
-  if "$@" >/tmp/dimensi-check.out 2>/dev/null; then
-    tr '\n' ' ' </tmp/dimensi-check.out
-    printf '\n'
-  else
-    printf 'UNAVAILABLE\n'
-  fi
-}
-trap 'rm -f /tmp/dimensi-check.out' EXIT
-
 section "HOST"
 printf 'hostname: '; hostname 2>/dev/null || true
 printf 'date: '; date -Is 2>/dev/null || true
@@ -44,7 +32,11 @@ php -r 'echo PHP_VERSION, " (", PHP_SAPI, ")";' 2>/dev/null || echo "UNAVAILABLE
 
 section "NGINX CONFIG"
 if command -v nginx >/dev/null 2>&1; then
-  nginx -t 2>&1 | tail -n 2
+  if nginx -t 2>&1 | tail -n 2; then
+    :
+  else
+    echo "Nginx configuration test: FAILED or permission denied"
+  fi
 else
   echo "nginx binary not found"
 fi
