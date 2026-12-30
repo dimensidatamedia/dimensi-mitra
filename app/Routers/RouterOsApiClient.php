@@ -131,6 +131,43 @@ final class RouterOsApiClient
         }
     }
 
+    /**
+     * Read every DIMENSI MITRA Hotspot user, including disabled and unused users.
+     * This endpoint is deliberately read-only and does not expose voucher passwords.
+     */
+    public function listDimensiVoucherInventory(string $apiUsername, string $apiPassword): array
+    {
+        $this->openSocket();
+        try {
+            $this->authenticateFromCredentials($apiUsername, $apiPassword);
+            $result = $this->talk(['/ip/hotspot/user/print', '?comment~dimensi-mitra']);
+            if ($this->findSentence($result, '!done') === null) {
+                throw new RuntimeException($this->trapMessage($result) ?? 'Gagal membaca inventaris voucher Hotspot.');
+            }
+
+            $users = [];
+            foreach ($result as $sentence) {
+                if (($sentence['!type'] ?? null) !== '!re') continue;
+                $username = (string) ($sentence['name'] ?? '');
+                $comment = (string) ($sentence['comment'] ?? '');
+                if ($username === '' || !str_starts_with($comment, 'dimensi-mitra|')) continue;
+                $users[] = [
+                    'username' => $username,
+                    'profile' => (string) ($sentence['profile'] ?? ''),
+                    'comment' => $comment,
+                    'disabled' => (string) ($sentence['disabled'] ?? 'false'),
+                    'router_id' => (string) ($sentence['.id'] ?? ''),
+                    'uptime' => (string) ($sentence['uptime'] ?? '0s'),
+                    'bytes_in' => (int) ($sentence['bytes-in'] ?? 0),
+                    'bytes_out' => (int) ($sentence['bytes-out'] ?? 0),
+                ];
+            }
+            return $users;
+        } finally {
+            $this->close();
+        }
+    }
+
     public function hasHotspotProfile(string $apiUsername, string $apiPassword, string $profileName): bool
     {
         if ($profileName === '') return false;
