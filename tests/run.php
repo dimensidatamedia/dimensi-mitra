@@ -31,6 +31,19 @@ try {
 }
 $assert($rejected, 'tampered ciphertext must be rejected');
 
+$voucherPassword = 'VOUCHER-SECRET-1234';
+$voucherCiphertext = VoucherSecretCipher::encrypt($voucherPassword);
+$assert($voucherCiphertext !== $voucherPassword, 'voucher password must be encrypted at rest');
+$assert(VoucherSecretCipher::decrypt($voucherCiphertext) === $voucherPassword, 'voucher AES-GCM round trip');
+$voucherTampered = substr($voucherCiphertext, 0, -2) . 'AA';
+$voucherRejected = false;
+try {
+    VoucherSecretCipher::decrypt($voucherTampered);
+} catch (RuntimeException) {
+    $voucherRejected = true;
+}
+$assert($voucherRejected, 'tampered voucher ciphertext must be rejected');
+
 $_ENV['APP_KEY'] = 'short';
 $missingKeyRejected = false;
 try {
