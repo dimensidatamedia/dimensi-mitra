@@ -40,9 +40,10 @@
 4. `202612300003_create_agents_table.sql`
 5. `202612300004_seed_permissions.sql`
 6. `202612300005_create_routers_tables.sql`
+6. `202612300005_create_routers_tables.sql`
 
 ## Required integration and verification before production
-- Add automated tests for route guards, CSRF rejection, login throttling, account creation, and status changes.
+- Run the PHP 8.4 GitHub Actions validation workflow; current local test script covers AES-GCM encryption, decryption, tamper rejection, and APP_KEY length.
 - Add tenant-scoped Mitra data access before implementing voucher, sales, invoice, or report endpoints. Never expose global records to a Mitra.
 - Run automated protocol tests and perform a controlled RouterOS v6/v7 connection test through the configured VPN. The API adapter is implemented, but no live router request has been made.
 - Add account edit, password reset, and role-assignment workflows with audit coverage.
