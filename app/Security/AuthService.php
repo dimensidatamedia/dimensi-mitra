@@ -8,15 +8,24 @@ use PDO;
 
 final class AuthService
 {
-    public function __construct(private readonly PDO $db)
-    {
+    public function __construct(
+        private readonly PDO $db,
+        private readonly ?LoginThrottle $throttle = null,
+        private readonly ?AuditLogger $audit = null
+    ) {
     }
 
     public function attempt(string $email, string $password, bool $secureCookie): bool
     {
         $email = mb_strtolower(trim($email));
+        $ip = (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown');
 
         if ($email === '' || $password === '' || mb_strlen($email) > 190) {
+            return false;
+        }
+
+        if ($this->throttle !== null && $this->throttle->isBlocked($email, $ip)) {
+            $this->audit?->record(null, 'auth.login_throttled', 'user', hash('sha256', $email));
             return false;
         }
 
@@ -29,9 +38,14 @@ final class AuthService
         $statement->execute(['email' => $email]);
         $user = $statement->fetch(PDO::FETCH_ASSOC);
 
-        if (!is_array($user)
-            || $user['status'] !== 'active'
-            || !PasswordHasher::verify($password, (string) $user['password_hash'])) {
+        $valid = is_array($user)
+            && $user['status'] === 'active'
+            && PasswordHasher::verify($password, (string) $user['password_hash']);
+
+        $this->throttle?->record($email, $ip, $valid);
+
+        if (!$valid) {
+            $this->audit?->record(null, 'auth.login_failed', 'user', hash('sha256', $email));
             return false;
         }
 
@@ -59,11 +73,21 @@ final class AuthService
             'email' => (string) $user['email'],
         ];
 
+        $this->audit?->record((int) $user['id'], 'auth.login_succeeded', 'user', (string) $user['id']);
+
         return true;
     }
 
     public function logout(): void
     {
+        $user = AuthGuard::user();
+        $this->audit?->record(
+            isset($user['id']) ? (int) $user['id'] : null,
+            'auth.logout',
+            'user',
+            isset($user['id']) ? (string) $user['id'] : null
+        );
+
         SessionManager::destroy();
     }
 }
