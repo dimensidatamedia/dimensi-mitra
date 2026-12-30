@@ -27,11 +27,18 @@ final class RouterConnectionService
             );
             $details = $client->connect($credentials['username'], $credentials['password']);
 
+            $detectedFamily = in_array($details['version_family'] ?? 'unknown', ['v6', 'v7'], true)
+                ? $details['version_family']
+                : 'unknown';
             $statement = $this->db->prepare(
-                'UPDATE routers SET last_connected_at = UTC_TIMESTAMP(), last_connection_error = NULL
+                'UPDATE routers
+                 SET routeros_version = :version,
+                     last_connected_at = UTC_TIMESTAMP(),
+                     last_connection_error = NULL
                  WHERE id = :id'
             );
-            $statement->execute(['id' => $routerId]);
+            $statement->execute(['version' => $detectedFamily, 'id' => $routerId]);
+            $details['version_family'] = $detectedFamily;
 
             return ['success' => true, 'details' => $details];
         } catch (Throwable $exception) {
