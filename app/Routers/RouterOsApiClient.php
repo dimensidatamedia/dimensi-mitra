@@ -37,6 +37,7 @@ final class RouterOsApiClient
                 'version' => $record['version'] ?? null,
                 'uptime' => $record['uptime'] ?? null,
                 'architecture' => $record['architecture-name'] ?? null,
+                'version_family' => RouterOsCompatibility::family(isset($record['version']) ? (string) $record['version'] : null),
             ];
         } finally {
             $this->close();
@@ -111,11 +112,9 @@ final class RouterOsApiClient
                 if (($sentence['disabled'] ?? 'false') === 'true') continue;
 
                 $uptime = (string) ($sentence['uptime'] ?? '0s');
-                $uptimeRemainder = preg_replace('/[0:smhdw]/i', '', $uptime) ?? $uptime;
-                $hasUptime = trim($uptimeRemainder) !== '';
-                $bytesIn = (int) ($sentence['bytes-in'] ?? 0);
-                $bytesOut = (int) ($sentence['bytes-out'] ?? 0);
-                if (!$hasUptime && $bytesIn < 1 && $bytesOut < 1) continue;
+                $bytesIn = max(0, (int) ($sentence['bytes-in'] ?? 0));
+                $bytesOut = max(0, (int) ($sentence['bytes-out'] ?? 0));
+                if (!RouterOsCompatibility::hasUsage($uptime, $bytesIn, $bytesOut)) continue;
 
                 $users[] = [
                     'username' => $username,
@@ -195,7 +194,11 @@ final class RouterOsApiClient
         $done = $this->findSentence($login, '!done');
 
         if ($done !== null && isset($done['ret'])) {
-            $challenge = hex2bin($done['ret']);
+            $challengeHex = (string) $done['ret'];
+            if ($challengeHex === '' || (strlen($challengeHex) % 2) !== 0 || !ctype_xdigit($challengeHex)) {
+                throw new RuntimeException('Challenge autentikasi router tidak valid.');
+            }
+            $challenge = hex2bin($challengeHex);
             if ($challenge === false) {
                 throw new RuntimeException('Challenge autentikasi router tidak valid.');
             }
@@ -280,13 +283,10 @@ final class RouterOsApiClient
             $parsed = $this->parseSentence($sentence);
             $sentences[] = $parsed;
 
-            if (in_array($sentence[0], ['!done', '!trap', '!fatal'], true)) {
-                if ($sentence[0] === '!trap' || $sentence[0] === '!fatal') {
-                    return $sentences;
-                }
-                if ($sentence[0] === '!done') {
-                    return $sentences;
-                }
+            // RouterOS may send !trap followed by !done. Drain the complete
+            // sentence so a later command cannot consume a stale reply terminator.
+            if ($sentence[0] === '!done' || $sentence[0] === '!fatal') {
+                return $sentences;
             }
         }
     }
