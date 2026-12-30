@@ -14,6 +14,9 @@ use App\Users\UserManagementService;
 use App\Packages\PackageManagementService;
 use App\Routers\RouterManagementService;
 use App\Vouchers\VoucherManagementService;
+use App\Packages\PackageManagementService;
+use App\Routers\RouterManagementService;
+use App\Vouchers\VoucherManagementService;
 
 try {
     $app = require dirname(__DIR__) . '/bootstrap/app.php';
@@ -139,6 +142,9 @@ try {
         }
         if ($gate->allows((int) $user['id'], 'packages.manage')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Paket Hotspot</h2><p>Atur masa aktif, kuota, HPP, dan harga jual paket.</p></div><a class="button" href="/packages">Kelola paket</a></div></section>';
+        }
+        if ($gate->allows((int) $user['id'], 'vouchers.manage')) {
+            $body .= '<section class="panel"><div class="top"><div><h2>Voucher Hotspot</h2><p>Buat akun voucher pada router sesuai pemetaan profil paket.</p></div><a class="button" href="/vouchers">Generator voucher</a></div></section>';
         }
         if ($gate->allows((int) $user['id'], 'vouchers.manage')) {
             $body .= '<section class="panel"><div class="top"><div><h2>Voucher Hotspot</h2><p>Buat akun voucher pada router sesuai pemetaan profil paket.</p></div><a class="button" href="/vouchers">Generator voucher</a></div></section>';
@@ -503,6 +509,66 @@ try {
                 '<p><button type="submit">Buat voucher di MikroTik</button></p></form>';
         } else {
             $body .= '<p class="muted">Belum ada pemetaan profil. Buat paket, tambahkan router, lalu petakan profil Hotspot terlebih dahulu.</p>';
+        }
+        $body .= '</section><section class="panel"><h2>Voucher terbaru</h2><div style="overflow-x:auto"><table><thead><tr><th>Username</th><th>Router</th><th>Paket / Profil</th><th>Mitra pemilik</th><th>Status</th><th>Dibuat</th></tr></thead><tbody>';
+        foreach ($rows as $row) {
+            $body .= '<tr><td><strong>' . $escape($row['username']) . '</strong></td><td>' . $escape($row['router_code'] . ' — ' . $row['router_name']) .
+                '</td><td>' . $escape($row['package_code_snapshot'] . ' / ' . $row['router_profile_name']) . '</td><td>' .
+                $escape($row['agent_code'] ?? 'Belum ditugaskan') . '</td><td>' . $escape(strtoupper((string) $row['status'])) .
+                ($row['last_error'] ? '<div class="muted">' . $escape($row['last_error']) . '</div>' : '') .
+                '</td><td>' . $escape($row['created_at']) . '</td></tr>';
+        }
+        if ($rows === []) $body .= '<tr><td colspan="6">Belum ada voucher.</td></tr>';
+        $body .= '</tbody></table></div></section>';
+        $page('Generator Voucher', $body);
+        exit;
+    }
+
+    if ($method === 'POST' && $path === '/vouchers') {
+        $actor = AuthGuard::requirePermission($gate, 'vouchers.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+        $mapping = explode(':', (string) ($_POST['mapping'] ?? ''), 3);
+        $routerId = filter_var($mapping[0] ?? null, FILTER_VALIDATE_INT);
+        $packageId = filter_var($mapping[1] ?? null, FILTER_VALIDATE_INT);
+        $quantity = filter_var($_POST['quantity'] ?? null, FILTER_VALIDATE_INT);
+        if (!$routerId || !$packageId || !$quantity) throw new RuntimeException('Pilihan router, paket, atau jumlah tidak valid.');
+        $voucherService = new VoucherManagementService($db, new RouterManagementService($db));
+        $result = $voucherService->generateBatch((int) $routerId, (int) $packageId, (int) $quantity, (string) ($_POST['prefix'] ?? ''), (int) $actor['id']);
+        $audit->record((int) $actor['id'], 'vouchers.batch_generated', 'router', (string) $routerId, [
+            'package_id' => (int) $packageId,
+            'requested' => (int) $quantity,
+            'created' => count($result['created']),
+            'unknown_or_failed' => count($result['errors']),
+        ]);
+        $_SESSION['_flash'] = count($result['created']) . ' voucher berhasil dibuat. ' . count($result['errors']) . ' perlu pemeriksaan.';
+        header('Location: /vouchers', true, 303);
+        exit;
+    }
+
+    if ($method === 'GET' && $path === '/vouchers') {
+        $actor = AuthGuard::requirePermission($gate, 'vouchers.manage');
+        $voucherService = new VoucherManagementService($db, new RouterManagementService($db));
+        $mappings = $voucherService->listMappingsForUser((int) $actor['id']);
+        $rows = $voucherService->listRecent(100, (int) $actor['id']);
+        $body = '<div class="top"><div><h1>Generator Voucher</h1><p>Buat voucher pada router yang sudah memiliki pemetaan profil paket.</p></div><a class="button secondary" href="/dashboard">Dashboard</a></div>' . $flashHtml;
+        $body .= '<section class="panel"><h2>Buat voucher</h2>';
+        if ($mappings !== []) {
+            $body .= '<form method="post" action="/vouchers">' . $csrf() .
+                '<div class="grid"><div><label>Router dan paket</label><select name="mapping" required><option value="">Pilih router / paket</option>';
+            foreach ($mappings as $mapping) {
+                $body .= '<option value="' . $escape($mapping['router_id'] . ':' . $mapping['package_id']) . '">' .
+                    $escape($mapping['router_code'] . ' — ' . $mapping['router_name'] . ' / ' . $mapping['package_code'] . ' — ' . $mapping['package_name'] . ' / profil: ' . $mapping['router_profile_name']) .
+                    '</option>';
+            }
+            $body .= '</select></div><div><label>Jumlah (1–100)</label><input type="number" name="quantity" min="1" max="100" value="10" required></div>' .
+                '<div><label>Prefix username (opsional)</label><input name="prefix" maxlength="8" pattern="[A-Za-z0-9]{1,8}" placeholder="MITRA"></div></div>' .
+                '<p class="muted">Password dibuat acak dan disimpan terenkripsi. Jika koneksi terputus saat proses kirim, status menjadi UNKNOWN dan tidak akan dikirim ulang otomatis.</p>' .
+                '<p><button type="submit">Buat voucher di MikroTik</button></p></form>';
+        } else {
+            $body .= '<p class="muted">Belum ada router aktif dengan pemetaan profil paket yang dapat digunakan.</p>';
         }
         $body .= '</section><section class="panel"><h2>Voucher terbaru</h2><div style="overflow-x:auto"><table><thead><tr><th>Username</th><th>Router</th><th>Paket / Profil</th><th>Mitra pemilik</th><th>Status</th><th>Dibuat</th></tr></thead><tbody>';
         foreach ($rows as $row) {
