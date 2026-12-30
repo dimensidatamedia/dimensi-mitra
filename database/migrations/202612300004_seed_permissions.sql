@@ -28,5 +28,12 @@ SELECT r.id, p.id FROM roles r CROSS JOIN permissions p WHERE r.slug = 'superadm
 
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r
-JOIN permissions p ON p.slug IN ('dashboard.view', 'agents.view', 'sales.view')
+JOIN permissions p ON p.slug IN ('dashboard.view', 'sales.view')
 WHERE r.slug = 'mitra';
+
+-- Keep the Mitra role limited to its own operational screens; agent directory
+-- access is reserved for platform administrators.
+DELETE rp FROM role_permissions rp
+INNER JOIN roles r ON r.id = rp.role_id
+INNER JOIN permissions p ON p.id = rp.permission_id
+WHERE r.slug = 'mitra' AND p.slug = 'agents.view';
