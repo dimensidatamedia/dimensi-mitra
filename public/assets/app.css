@@ -84,3 +84,18 @@ form{min-width:0}form p:last-child{margin-bottom:0}.panel form button{margin-top
  .topbar-status{padding:5px 8px;font-size:9px}
  .content-area{padding:17px 13px 30px}
 }
+
+/* Reusable semantic utility components */
+.auth-panel{max-width:430px;margin:8vh auto}
+.text-strong{font-weight:750;color:var(--ink)}
+.table-scroll{width:100%;overflow-x:auto}
+.mt-6{margin-top:6px}.mt-8{margin-top:8px}.mb-8{margin-bottom:8px}
+.inline-action{display:inline-flex}
+.bordered-list{padding:10px 0;border-top:1px solid #edf0f5}
+.compact-checkbox{width:auto;min-height:0}
+.detail-card,.job-card{border:1px solid var(--line);border-radius:12px;padding:16px;margin:14px 0;background:#fff}
+.job-card{margin:12px 0}
+.code-block{white-space:pre-wrap;overflow-wrap:anywhere;background:#f8fafc;padding:12px;border:1px solid var(--line);border-radius:8px;color:#344258;font-size:12px}
+.job-item{padding:10px 0;border-top:1px solid #eef1f6}
+.error-page{margin:0;min-height:100vh;padding:40px;background:var(--canvas);font:16px system-ui,sans-serif}
+.error-page h1{margin-bottom:18px}
