@@ -32,3 +32,11 @@ CREATE TABLE IF NOT EXISTS sync_anomalies (
     CONSTRAINT fk_sync_anomalies_voucher FOREIGN KEY (voucher_id) REFERENCES vouchers(id) ON DELETE SET NULL,
     CONSTRAINT fk_sync_anomalies_resolver FOREIGN KEY (resolved_by) REFERENCES users(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+INSERT INTO permissions (name, slug, module, description)
+VALUES ('Manage sync anomalies', 'sync.anomalies.manage', 'sync', 'Review and manually resolve router inventory anomalies.')
+ON DUPLICATE KEY UPDATE name = VALUES(name), module = VALUES(module), description = VALUES(description);
+
+INSERT IGNORE INTO role_permissions (role_id, permission_id)
+SELECT r.id, p.id FROM roles r JOIN permissions p ON p.slug = 'sync.anomalies.manage'
+WHERE r.slug = 'superadmin';
