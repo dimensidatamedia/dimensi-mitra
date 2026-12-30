@@ -52,6 +52,8 @@ jobs:
           - app/Routers/RouterOsApiClient.php
           - app/Routers/RouterConnectionService.php
           - app/Packages/PackageManagementService.php
+          - app/Vouchers/VoucherManagementService.php
+          - app/Vouchers/VoucherSecretCipher.php
           - bootstrap/app.php
           - bin/provision-superadmin.php
           - config/app.php
