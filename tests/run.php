@@ -52,6 +52,17 @@ $assert(RouterOsCompatibility::hasUsage('0s', 1, 0), 'traffic counter triggers u
 $assert(RouterOsCompatibility::hasUsage('1s', 0, 0), 'positive uptime triggers usage');
 $assert(!RouterOsCompatibility::hasUsage('invalid', -1, 'not-a-counter'), 'invalid usage data does not create a false positive');
 
+$routerManagement = new ReflectionClass(\\App\\Routers\\RouterManagementService::class);
+$addressValidator = $routerManagement->getMethod('isValidRouterAddress');
+$addressValidator->setAccessible(true);
+$routerManagementInstance = $routerManagement->newInstanceWithoutConstructor();
+$assert($addressValidator->invoke($routerManagementInstance, 'remote.dimensi.net') === true, 'valid public router hostname is accepted');
+$assert($addressValidator->invoke($routerManagementInstance, '10.10.0.2') === true, 'private VPN IPv4 address remains accepted');
+$assert($addressValidator->invoke($routerManagementInstance, '192.168.88.1') === true, 'private LAN IPv4 address remains accepted');
+$assert($addressValidator->invoke($routerManagementInstance, '127.0.0.1') === false, 'loopback router address is rejected');
+$assert($addressValidator->invoke($routerManagementInstance, 'localhost') === false, 'localhost router address is rejected');
+$assert($addressValidator->invoke($routerManagementInstance, 'bad host name') === false, 'malformed router hostname is rejected');
+
 $profileInventoryMethod = new ReflectionMethod(RouterOsApiClient::class, 'listHotspotProfiles');
 $assert($profileInventoryMethod->isPublic(), 'RouterOS profile inventory is exposed as a read-only client operation');
 $assert((new ReflectionMethod(RouterOsApiClient::class, 'listDimensiVoucherInventory'))->isPublic(), 'RouterOS voucher inventory read operation remains available');
