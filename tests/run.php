@@ -65,4 +65,23 @@ $assert($period['start'] === '2026-12-21' && $period['end'] === '2026-12-31', 'l
 $period = $billing->period('2026-02-14', 'monthly');
 $assert($period['start'] === '2026-02-01' && $period['end'] === '2026-02-28', 'monthly period respects calendar month');
 
+$invalidPeriodRejected = false;
+try {
+    $billing->period('2026-02-30', 'monthly');
+} catch (RuntimeException) {
+    $invalidPeriodRejected = true;
+}
+$assert($invalidPeriodRejected, 'invalid billing date must be rejected');
+
+$moneyMethod = new ReflectionMethod(BillingService::class, 'money');
+$assert($moneyMethod->invoke($billing, '000123456789.09') === '123456789.09', 'billing amount normalization is exact');
+$assert($moneyMethod->invoke($billing, '999999999999.99') === '999999999999.99', 'maximum DECIMAL billing amount remains exact');
+$invalidMoneyRejected = false;
+try {
+    $moneyMethod->invoke($billing, '12.345');
+} catch (ReflectionException|RuntimeException) {
+    $invalidMoneyRejected = true;
+}
+$assert($invalidMoneyRejected, 'billing amount with more than two decimals must be rejected');
+
 fwrite(STDOUT, "Passed {$tests} security and billing checks.\n");
