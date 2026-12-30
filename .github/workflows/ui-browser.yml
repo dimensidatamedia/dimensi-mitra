@@ -74,7 +74,7 @@ jobs:
 
       - name: Start PHP application
         run: |
-          php -S 127.0.0.1:8080 -t public public/index.php > /tmp/dimensi-mitra-ui.log 2>&1 &
+          php -S 127.0.0.1:8080 -t public tests/php-router.php > /tmp/dimensi-mitra-ui.log 2>&1 &
           for attempt in $(seq 1 30); do
             if curl --fail --silent http://127.0.0.1:8080/health; then
               exit 0
