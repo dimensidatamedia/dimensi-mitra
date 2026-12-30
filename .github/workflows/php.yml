@@ -51,7 +51,11 @@ jobs:
             mysql --host=127.0.0.1 --user=root dimensi_mitra_test < "$migration"
           done
 
-      - name: Run security checks
+      - name: Run security and billing integration checks
+        env:
+          TEST_DB_DSN: mysql:host=127.0.0.1;dbname=dimensi_mitra_test;charset=utf8mb4
+          TEST_DB_USER: root
+          TEST_DB_PASSWORD: test-root-password
         run: composer test
 
   php-lint:
