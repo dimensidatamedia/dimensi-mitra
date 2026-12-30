@@ -120,6 +120,30 @@ function findHttpsServerBlock(string $source, string $domain): array
     return $candidates[0];
 }
 
+function nginxBinary(): string
+{
+    foreach (['/www/server/nginx/sbin/nginx', '/usr/sbin/nginx', '/usr/bin/nginx'] as $candidate) {
+        if (is_file($candidate) && is_executable($candidate)) {
+            return $candidate;
+        }
+    }
+    fail('Nginx executable not found in known aaPanel/system paths.');
+}
+
+function logEvent(string $message): void
+{
+    $directory = '/var/log/dimensi-mitra';
+    if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+        fail('Unable to create installer log directory.');
+    }
+    chmod($directory, 0700);
+    $file = $directory . '/installer.log';
+    if (file_put_contents($file, '[' . date('c') . '] ' . $message . PHP_EOL, FILE_APPEND | LOCK_EX) === false) {
+        fail('Unable to write installer log.');
+    }
+    chmod($file, 0600);
+}
+
 function runCommand(array $command): array
 {
     $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
@@ -134,6 +158,7 @@ function runCommand(array $command): array
     return [proc_close($process), trim((string) $stdout), trim((string) $stderr)];
 }
 
+$nginx = nginxBinary();
 $mode = option('--mode', 'manual');
 $domain = option('--domain', ROUTING_DOMAIN);
 $apply = hasFlag('--apply');
@@ -202,6 +227,7 @@ if (!$apply) {
     exit(0);
 }
 
+logEvent('Starting routing installation for ' . $domain . ' using ' . $realVhost);
 $backupDir = '/var/backups/dimensi-mitra/nginx';
 if (!is_dir($backupDir) && !mkdir($backupDir, 0700, true) && !is_dir($backupDir)) {
     fail('Unable to create backup directory.');
@@ -228,16 +254,18 @@ if (!rename($temp, $realVhost)) {
     fail('Unable to replace vhost; original remains unchanged.');
 }
 
-[$testStatus, $testOut, $testErr] = runCommand(['nginx', '-t']);
+[$testStatus, $testOut, $testErr] = runCommand([$nginx, '-t']);
 if ($testStatus !== 0) {
     copy($backup, $realVhost);
+    logEvent('nginx -t failed; restored backup ' . $backup);
     fail('nginx -t failed; original vhost restored. ' . ($testErr ?: $testOut));
 }
 
-[$reloadStatus, $reloadOut, $reloadErr] = runCommand(['nginx', '-s', 'reload']);
+[$reloadStatus, $reloadOut, $reloadErr] = runCommand([$nginx, '-s', 'reload']);
 if ($reloadStatus !== 0) {
     copy($backup, $realVhost);
-    runCommand(['nginx', '-t']);
+    runCommand([$nginx, '-t']);
+    logEvent('Nginx reload failed; restored backup ' . $backup);
     fail('Nginx reload failed; original vhost restored. ' . ($reloadErr ?: $reloadOut));
 }
 
