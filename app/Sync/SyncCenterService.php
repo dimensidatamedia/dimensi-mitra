@@ -2,10 +2,10 @@
 
 declare(strict_types=1);
 
-namespace App\\Sync;
+namespace App\Sync;
 
-use App\\Routers\\RouterConnectionService;
-use App\\Sales\\FirstLoginSaleSyncService;
+use App\Routers\RouterConnectionService;
+use App\Sales\FirstLoginSaleSyncService;
 use PDO;
 use RuntimeException;
 use Throwable;
