@@ -265,11 +265,24 @@ final class BillingService
         if ($allocationId < 1 || $actorId < 1 || trim($reason) === '' || $this->compareMoney($value, '0.00') <= 0) throw new RuntimeException('Data pembalikan alokasi tidak valid.');
         $this->db->beginTransaction();
         try {
-            $query = $this->db->prepare('SELECT pa.*, i.id AS invoice_id, p.id AS locked_payment_id
-                FROM payment_allocations pa
-                JOIN invoices i ON i.id = pa.invoice_id
-                JOIN payments p ON p.id = pa.payment_id
-                WHERE pa.id = :id FOR UPDATE');
+            // Match allocatePayment lock order: payment, invoice, then allocation.
+            $reference = $this->db->prepare('SELECT payment_id, invoice_id FROM payment_allocations WHERE id = :id');
+            $reference->execute(['id' => $allocationId]);
+            $ids = $reference->fetch(PDO::FETCH_ASSOC);
+            if (!$ids) throw new RuntimeException('Alokasi tidak ditemukan.');
+
+            $paymentLock = $this->db->prepare('SELECT id FROM payments WHERE id = :id FOR UPDATE');
+            $paymentLock->execute(['id' => $ids['payment_id']]);
+            if ($paymentLock->fetchColumn() === false) throw new RuntimeException('Pembayaran tidak ditemukan.');
+
+            $invoiceLock = $this->db->prepare('SELECT id, status FROM invoices WHERE id = :id FOR UPDATE');
+            $invoiceLock->execute(['id' => $ids['invoice_id']]);
+            $lockedInvoice = $invoiceLock->fetch(PDO::FETCH_ASSOC);
+            if (!$lockedInvoice || $lockedInvoice['status'] === 'void') {
+                throw new RuntimeException('Invoice tidak ditemukan atau sudah dibatalkan.');
+            }
+
+            $query = $this->db->prepare('SELECT * FROM payment_allocations WHERE id = :id FOR UPDATE');
             $query->execute(['id' => $allocationId]);
             $allocation = $query->fetch(PDO::FETCH_ASSOC);
             if (!$allocation) throw new RuntimeException('Alokasi tidak ditemukan.');
