@@ -8,18 +8,27 @@ use App\Users\UserManagementService;
 require dirname(__DIR__) . '/bootstrap/app.php';
 
 if (PHP_SAPI !== 'cli') {
-    http_response_code(404);
     exit(1);
 }
 
-if ($argc !== 4) {
-    fwrite(STDERR, "Usage: php bin/provision-superadmin.php <name> <email> <password>\n");
+if ($argc !== 3) {
+    fwrite(STDERR, "Usage: php bin/provision-superadmin.php <name> <email>\n");
     exit(2);
 }
 
 $name = $argv[1];
 $email = $argv[2];
-$password = $argv[3];
+
+fwrite(STDOUT, 'New Superadmin password: ');
+shell_exec('stty -echo');
+$password = trim((string) fgets(STDIN));
+shell_exec('stty echo');
+fwrite(STDOUT, PHP_EOL);
+
+if ($password === '') {
+    fwrite(STDERR, "Password cannot be empty.\n");
+    exit(2);
+}
 
 $config = require dirname(__DIR__) . '/config/database.php';
 $db = Database::connection($config);
