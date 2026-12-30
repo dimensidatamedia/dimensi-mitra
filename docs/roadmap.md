@@ -2,7 +2,7 @@
 
 - [x] Repository baseline and PHP application scaffold.
 - [ ] Validate and finalize the MariaDB schema and migration strategy.
-- [ ] Implement roles, permissions, Superadmin, and Mitra authentication.
+- [x] Implement roles, permissions, Superadmin, and Mitra authentication.
 - [x] Implement VPN-only router inventory, encrypted API credentials, and Mitra assignment history.
 - [x] Implement bounded RouterOS API transport, modern/legacy login, and TLS certificate verification.
 - [ ] Run protocol tests and controlled live RouterOS v6/v7 connectivity checks through VPN.
