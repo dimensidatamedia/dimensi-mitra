@@ -13,12 +13,12 @@ CREATE TABLE IF NOT EXISTS sync_anomalies (
     ) NOT NULL,
     severity ENUM('warning', 'critical') NOT NULL DEFAULT 'warning',
     fingerprint CHAR(64) NOT NULL,
+    status ENUM('open', 'resolved') NOT NULL DEFAULT 'open',
     active_fingerprint CHAR(64) GENERATED ALWAYS AS (
         CASE WHEN status = 'open' THEN fingerprint ELSE NULL END
     ) STORED,
     username VARCHAR(64) NOT NULL,
     details_json JSON NOT NULL,
-    status ENUM('open', 'resolved') NOT NULL DEFAULT 'open',
     first_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     last_seen_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     occurrences INT UNSIGNED NOT NULL DEFAULT 1,
