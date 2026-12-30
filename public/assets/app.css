@@ -215,3 +215,13 @@ pre{max-width:100%;overflow:auto;padding:14px 16px;border:1px solid #e3e9f2;bord
 .status-lunas{border-color:#cce9db;background:#eff9f3;color:#20734f}.status-jatuh-tempo{border-color:#f0cbd0;background:#fff2f3;color:#a62d3e}
 
 .status-disabled{border-color:#e0e6ef;background:#f4f6fa;color:#53627a}
+
+
+/* Prevent the horizontal navigation strip from expanding the mobile grid track. */
+@media(max-width:900px){
+ .app-frame{grid-template-columns:minmax(0,1fr)}
+ .sidebar{width:100%;max-width:100%;min-width:0}
+ .sidebar-nav{width:100%;max-width:100%;min-width:0;flex:0 1 auto}
+ .app-main{width:100%;max-width:100%;min-width:0}
+ .content-area{width:100%;max-width:100%;min-width:0}
+}
