@@ -37,3 +37,27 @@ No live RouterOS router was available to this CI job. Before enabling production
 9. Confirm no test step creates, edits, disables, enables, or deletes Hotspot users.
 
 Keep production sync disabled until the applicable RouterOS v6/v7 live tests are signed off. Do not expose API port 8728 to the public internet.
+
+## Read-only live test runner
+
+The repository includes `bin/routeros-live-test.php`. It reads an existing active router record and its encrypted credentials from the DIMENSI MITRA database, then performs only these RouterOS API reads:
+- `/system/resource/print`
+- `/ip/hotspot/user/print` (DIMENSI MITRA comment filter)
+- `/ip/hotspot/user/profile/print`
+
+It validates API login, reported RouterOS family versus the version configured in the router record, inventory parsing, profile availability, usage counters, and duplicate usernames. It does not create, edit, enable, disable, or delete router objects; it does not write to DIMENSI MITRA tables or create sync/anomaly records.
+
+Run it from a host that already has VPN routing to the isolated test router, after the application dependencies and database configuration are installed:
+
+```bash
+php bin/routeros-live-test.php --router-id=123
+php bin/routeros-live-test.php --router-id=123 --json
+```
+
+Replace `123` with the router record ID for the non-production test router. Use a separate active router record for each RouterOS v6/v7 test device. The configured version must be `v6` or `v7` to enforce a family match; `unknown` reports the observed family without comparing it. Exit code 0 means all checks passed (possibly with warnings); exit code 1 means a check failed; exit code 2 means invalid CLI usage.
+
+For API-SSL, set `ROUTER_API_CA_FILE` to a trusted CA bundle and `ROUTER_API_TLS_PEER_NAME` to the certificate DNS name before running the test. The peer name is currently application-wide, so use a test endpoint whose certificate matches that configured name. For plain API port 8728, run only over the private VPN and restrict the RouterOS API service to the VPN source address.
+
+Create a dedicated least-privilege RouterOS account with only the `api` and `read` policies needed for these reads. Do not use a full-administrator account. Do not test intentionally invalid passwords on a live router because login protection may lock out the test account. A separate denied-command test is not included because the runner deliberately issues no write or privileged commands.
+
+The runner does not test VPN tunnel establishment, firewall reachability independently of API connectivity, certificate failure cases, or all historical RouterOS patch releases. Run one test per target v6/v7 device and retain the JSON output as the integration sign-off record. Do not run it against production routers without a separately approved maintenance/test window.
