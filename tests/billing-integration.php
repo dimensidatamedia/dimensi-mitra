@@ -82,6 +82,31 @@ try {
 $assert($duplicateRejected, 'a sale cannot be claimed by two active invoices');
 
 $paymentOne = $billing->recordPayment($agentId, '60.00', 'TEST-TRANSFER-1', 'integration test', $adminId);
+
+$overAllocationRejected = false;
+try {
+    $billing->allocatePayment($paymentOne, $invoiceId, '60.01', $adminId);
+} catch (RuntimeException) {
+    $overAllocationRejected = true;
+}
+$assert($overAllocationRejected, 'allocation cannot exceed payment balance');
+
+$otherUser = $db->prepare("INSERT INTO users (name, email, password_hash, status) VALUES ('Other Mitra', :email, 'test-hash', 'active')");
+$otherUser->execute(['email' => 'billing-other-' . bin2hex(random_bytes(4)) . '@example.test']);
+$otherUserId = (int) $db->lastInsertId();
+$db->prepare("INSERT INTO agents (user_id, code, display_name, status) VALUES (:user, :code, 'Other Mitra', 'active')")
+    ->execute(['user' => $otherUserId, 'code' => 'OT-' . strtoupper(bin2hex(random_bytes(3)))]);
+$otherAgentId = (int) $db->lastInsertId();
+$otherPayment = $billing->recordPayment($otherAgentId, '25.00', 'TEST-CROSS-TENANT', 'integration test', $adminId);
+$crossTenantRejected = false;
+try {
+    $billing->allocatePayment($otherPayment, $invoiceId, '25.00', $adminId);
+} catch (RuntimeException) {
+    $crossTenantRejected = true;
+}
+$assert($crossTenantRejected, 'payment cannot be allocated to another Mitra invoice');
+$billing->reversePayment($otherPayment, '25.00', 'cleanup test receipt', $adminId);
+
 $allocationOne = $billing->allocatePayment($paymentOne, $invoiceId, '40.00', $adminId);
 $invoice = $billing->listInvoicesForUser($mitraUserId, 10)[0];
 $assert($invoice['status_display'] === 'partial' && (string) $invoice['balance_amount'] === '60.00', 'partial payment updates invoice balance');
