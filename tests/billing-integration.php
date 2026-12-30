@@ -129,7 +129,15 @@ $assert($template['display_name'] === 'Template Integrasi' && $template['orienta
 $assert((int) $template['show_summary'] === 1 && (int) $template['show_details'] === 0, 'print template section toggles persist');
 $printableReport = $reports->getForPrint($mitraUserId, $reportId);
 $assert($printableReport !== null && (int) $printableReport['id'] === $reportId, 'Mitra can retrieve its own published report for printing');
+$assert($reports->getForPrint($adminId, $reportId) !== null, 'Superadmin can retrieve a published report for printing');
 $assert($reports->getForPrint($otherUserId, $reportId) === null, 'Mitra cannot print another Mitra report');
+$invalidTemplateRejected = false;
+try {
+    $printing->saveTemplate('Invalid', 'LEGAL', 'portrait', 'Header', 'Footer', true, true, $adminId);
+} catch (RuntimeException) {
+    $invalidTemplateRejected = true;
+}
+$assert($invalidTemplateRejected, 'print template rejects unsupported paper sizes');
 $reports->withdraw($reportId, $adminId);
 $assert($reports->getForPrint($mitraUserId, $reportId) === null, 'withdrawn report is no longer printable');
 $assert(count($reports->listForUser($mitraUserId, 10)) === 0, 'withdrawn reports are hidden from Mitra');
