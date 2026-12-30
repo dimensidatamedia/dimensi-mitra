@@ -720,14 +720,19 @@ try {
             }
             $body .= '</select></div><div><label>Nominal alokasi (Rp)</label><input name="amount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" required></div></div><p><button type="submit">Alokasikan</button></p></form></section>';
 
-            $body .= '<section class="panel"><h2>Riwayat pembayaran</h2><div style="overflow-x:auto"><table><thead><tr><th>ID</th><th>Mitra</th><th>Nominal</th><th>Belum dialokasikan</th><th>Referensi</th><th>Diterima</th><th>Status</th></tr></thead><tbody>';
+            $body .= '<section class="panel"><h2>Riwayat pembayaran</h2><div style="overflow-x:auto"><table><thead><tr><th>ID</th><th>Mitra</th><th>Nominal</th><th>Belum dialokasikan</th><th>Referensi</th><th>Diterima</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
             foreach ($payments as $payment) {
                 $body .= '<tr><td>#' . $escape($payment['id']) . '</td><td>' . $escape($payment['agent_code'] . ' — ' . $payment['agent_name']) .
                     '</td><td>Rp ' . $escape(number_format((float) $payment['amount'], 0, ',', '.')) . '</td><td>Rp ' .
                     $escape(number_format((float) $payment['unallocated_amount'], 0, ',', '.')) . '</td><td>' . $escape($payment['reference'] ?? '—') .
-                    '</td><td>' . $escape($payment['received_at']) . '</td><td>' . $escape(strtoupper($payment['status'])) . '</td></tr>';
+                    '</td><td>' . $escape($payment['received_at']) . '</td><td>' . $escape(strtoupper($payment['status'])) . '</td><td>' .
+                    ((float) $payment['unallocated_amount'] > 0 && $payment['status'] === 'confirmed'
+                        ? '<form method="post" action="/payments/reverse">' . $csrf() . '<input type="hidden" name="payment_id" value="' . $escape($payment['id']) . '">' .
+                            '<input name="amount" inputmode="decimal" pattern="[0-9]+(\\.[0-9]{1,2})?" value="' . $escape(number_format((float) $payment['unallocated_amount'], 2, '.', '')) . '" required>' .
+                            '<input name="reason" maxlength="500" placeholder="Alasan reversal" required><button class="secondary" type="submit">Reversal</button></form>'
+                        : '—') . '</td></tr>';
             }
-            if ($payments === []) $body .= '<tr><td colspan="7">Belum ada pembayaran.</td></tr>';
+            if ($payments === []) $body .= '<tr><td colspan="8">Belum ada pembayaran.</td></tr>';
             $body .= '</tbody></table></div></section>';
 
             $body .= '<section class="panel"><h2>Pembalikan alokasi</h2><p class="muted">Pembalikan dicatat sebagai baris reversal, tidak menghapus alokasi awal. Void invoice mensyaratkan seluruh alokasi bersih dibalik lebih dahulu.</p>';
@@ -782,6 +787,16 @@ try {
         $allocationId = (new BillingService($db))->allocatePayment((int) ($_POST['payment_id'] ?? 0), (int) ($_POST['invoice_id'] ?? 0), (string) ($_POST['amount'] ?? ''), (int) $actor['id']);
         $audit->record((int) $actor['id'], 'payment.allocated', 'payment_allocation', (string) $allocationId);
         $_SESSION['_flash'] = 'Pembayaran berhasil dialokasikan.';
+        header('Location: /invoices', true, 303); exit;
+    }
+
+    if ($method === 'POST' && $path === '/payments/reverse') {
+        $actor = AuthGuard::requirePermission($gate, 'payments.manage');
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) { http_response_code(419); throw new RuntimeException('Token keamanan tidak valid.'); }
+        $paymentId = (int) ($_POST['payment_id'] ?? 0);
+        (new BillingService($db))->reversePayment($paymentId, (string) ($_POST['amount'] ?? ''), (string) ($_POST['reason'] ?? ''), (int) $actor['id']);
+        $audit->record((int) $actor['id'], 'payment.reversed', 'payment', (string) $paymentId);
+        $_SESSION['_flash'] = 'Sisa pembayaran berhasil dibalik.';
         header('Location: /invoices', true, 303); exit;
     }
 
