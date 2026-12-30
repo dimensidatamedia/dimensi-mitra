@@ -9,10 +9,10 @@
 
 ## Application boundaries
 
-- `app/`: application services and domain logic.
+- `app/`: application services and domain logic, split into dedicated subdirectories such as `Core/`, `Security/`, `Users/`, and `Routers/`.
 - `bootstrap/`: environment loading and application initialization.
 - `config/`: non-secret application and database configuration.
-- `database/`: versioned schema migrations and seeders (to be added after schema validation).
+- `database/`: versioned schema migrations and seeders, stored in `database/migrations/`.
 - `public/`: only web-accessible files and front controller.
 - `storage/`: logs, cache, sessions, and temporary runtime files; never web-accessible.
 
@@ -37,3 +37,12 @@ Before deployment, map this path to the repository's `public/` directory (or cop
 7. Operations: synchronization jobs, anomalies, cleanup jobs, and audit trails.
 
 MariaDB is the business record. MikroTik is the operational enforcement layer. Router connectivity or synchronization failures must not erase SQL transaction history.
+
+## Directory naming convention
+
+Use real nested directories, not folder names containing slash characters. For example:
+- `database/` contains `migrations/`.
+- `storage/` contains `logs/`, `cache/`, and `sessions/`.
+- `app/` contains domain folders such as `Routers/` and `Users/`.
+
+In GitHub, a path such as `database/migrations/example.sql` means the file `example.sql` inside the `migrations` directory, itself inside `database`. Never create a single directory literally named `database/migrations`.
