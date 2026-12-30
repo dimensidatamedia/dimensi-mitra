@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Routers;
 
+use RuntimeException;
+
 final class RouterOsCompatibility
 {
     /**
@@ -38,7 +40,7 @@ final class RouterOsCompatibility
         if ($challenge === false) {
             throw new RuntimeException('Challenge autentikasi router tidak valid.');
         }
-        return '00' . md5("\\x00" . $password . $challenge);
+        return '00' . md5("\x00" . $password . $challenge);
     }
 
     public static function family(?string $version): string
