@@ -55,6 +55,7 @@ jobs:
           - app/Vouchers/VoucherManagementService.php
           - app/Vouchers/VoucherSecretCipher.php
           - app/Sales/FirstLoginSaleService.php
+          - app/Billing/BillingService.php
           - app/Sales/FirstLoginSaleSyncService.php
           - app/Sync/SyncCenterService.php
           - bin/sync-center.php
