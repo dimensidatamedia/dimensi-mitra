@@ -147,7 +147,7 @@ final class BillingService
                     throw new RuntimeException('Total invoice melampaui kapasitas nominal database.');
                 }
             }
-            $total = intdiv($totalCents, 100) . '.' . str_pad((string) ($totalCents % 100), 2, '0');
+            $total = intdiv($totalCents, 100) . '.' . str_pad((string) ($totalCents % 100), 2, '0', STR_PAD_LEFT);
             $initialStatus = $totalCents === 0 ? 'paid' : 'issued';
 
             $invoiceNumber = 'INV-' . $agentRow['code'] . '-' . str_replace('-', '', $period['start']) . '-' . strtoupper(bin2hex(random_bytes(3)));
