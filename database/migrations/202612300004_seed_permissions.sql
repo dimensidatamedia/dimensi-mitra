@@ -11,7 +11,8 @@ INSERT INTO permissions (name, slug, module, description) VALUES
 ('Manage roles', 'access.roles.manage', 'access', 'Assign platform roles.'),
 ('Manage permissions', 'access.permissions.manage', 'access', 'Manage permission catalog.'),
 ('View audit logs', 'audit.view', 'audit', 'View security audit logs.'),
-('Manage routers', 'routers.manage', 'routers', 'Manage MikroTik router connections.'),
+('View assigned routers', 'routers.view', 'routers', 'View routers assigned to the authenticated Mitra.'),
+('Manage routers', 'routers.manage', 'routers', 'Manage MikroTik router connections and assignments.'),
 ('Manage packages', 'packages.manage', 'packages', 'Manage hotspot packages and pricing.'),
 ('Manage vouchers', 'vouchers.manage', 'vouchers', 'Manage hotspot vouchers.'),
 ('View sales', 'sales.view', 'sales', 'View sales records.'),
@@ -28,7 +29,7 @@ SELECT r.id, p.id FROM roles r CROSS JOIN permissions p WHERE r.slug = 'superadm
 
 INSERT IGNORE INTO role_permissions (role_id, permission_id)
 SELECT r.id, p.id FROM roles r
-JOIN permissions p ON p.slug IN ('dashboard.view', 'sales.view')
+JOIN permissions p ON p.slug IN ('dashboard.view', 'sales.view', 'routers.view')
 WHERE r.slug = 'mitra';
 
 -- Keep the Mitra role limited to its own operational screens; agent directory
