@@ -67,7 +67,7 @@ final class RouterOsApiClient
             $contextOptions['ssl'] = [
                 'verify_peer' => true,
                 'verify_peer_name' => true,
-                'peer_name' => $this->address,
+                'peer_name' => (string) ($_ENV['ROUTER_API_TLS_PEER_NAME'] ?? $this->address),
                 'allow_self_signed' => false,
             ];
             $caFile = (string) ($_ENV['ROUTER_API_CA_FILE'] ?? '');
