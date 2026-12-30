@@ -102,7 +102,7 @@ try {
         'router_name' => (string) $router['name'],
         'routeros_version' => $resource['version'] ?? null,
         'version_family' => $family,
-        'identity' => $resource['identity'] ?? null,
+        'board' => $resource['identity'] ?? null,
         'api_transport' => $credentials['tls'] ? 'tls' : 'tcp_via_vpn',
         'hotspot_users' => count($inventory),
         'hotspot_profiles' => count($profiles),
@@ -119,7 +119,7 @@ try {
         echo "DIMENSI MITRA — RouterOS Live Test\n";
         echo 'Router: ' . $summary['router_name'] . ' (#' . $summary['router_id'] . ")\n";
         echo 'RouterOS: ' . ($summary['routeros_version'] ?? 'unknown') . ' / ' . $family . "\n";
-        echo 'Identity: ' . ($summary['identity'] ?? 'unknown') . "\n";
+        echo 'Board: ' . ($summary['board'] ?? 'unknown') . "\n";
         echo 'Voucher: ' . $summary['hotspot_users'] . ' | Profiles: ' . $summary['hotspot_profiles'] . ' | Used: ' . $summary['used_vouchers'] . "\n";
         foreach ($checks as $check) {
             echo '[' . strtoupper($check['status']) . '] ' . $check['check'] . ': ' . $check['message'] . "\n";
