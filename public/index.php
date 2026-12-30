@@ -278,9 +278,13 @@ try {
         foreach ($rows as $row) {
             $body .= '<tr><td><strong>' . $escape($row['code']) . '</strong><br>' . $escape($row['name']) . '</td><td>' .
                 $escape($row['vpn_address']) . ':' . $escape($row['api_port'] ?? '-') . '</td><td>' . $escape($row['routeros_version']) .
-                '</td><td>' . $escape($row['agent_name'] ?? '-') . '</td><td>' . $escape($row['status']) . '</td>';
+                '</td><td>' . $escape($row['agent_name'] ?? '-') . '</td><td>' . $escape($row['status']) .
+                (!empty($row['last_connected_at']) ? '<br><span class="muted">Terhubung: ' . $escape($row['last_connected_at']) . '</span>' : '') . '</td>';
             if ($isAdmin) {
-                $body .= '<td><form method="post" action="/routers/status">' . $csrf() .
+                $body .= '<td><form method="post" action="/routers/test" style="margin-bottom:8px">' . $csrf() .
+                    '<input type="hidden" name="router_id" value="' . $escape($row['id']) . '">' .
+                    '<button class="secondary" type="submit">Tes koneksi</button></form>' .
+                    '<form method="post" action="/routers/status">' . $csrf() .
                     '<input type="hidden" name="router_id" value="' . $escape($row['id']) . '">' .
                     '<select name="status"><option value="active">Aktif</option><option value="inactive">Nonaktif</option><option value="maintenance">Maintenance</option></select>' .
                     '<button class="secondary" type="submit">Ubah</button></form>';
@@ -308,7 +312,7 @@ try {
         exit;
     }
 
-    if ($method === 'POST' && in_array($path, ['/routers', '/routers/status', '/routers/assign', '/routers/unassign'], true)) {
+    if ($method === 'POST' && in_array($path, ['/routers', '/routers/status', '/routers/assign', '/routers/unassign', '/routers/test'], true)) {
         $actor = AuthGuard::requirePermission($gate, 'routers.manage');
         if (!CsrfToken::validate($_POST['_token'] ?? null)) {
             http_response_code(419);
@@ -329,6 +333,19 @@ try {
             ], (int) $actor['id']);
             $audit->record((int) $actor['id'], 'router.created', 'router', (string) $routerId);
             $_SESSION['_flash'] = 'Router berhasil ditambahkan.';
+        } elseif ($path === '/routers/test') {
+            $routerId = filter_var($_POST['router_id'] ?? null, FILTER_VALIDATE_INT);
+            if (!$routerId) throw new RuntimeException('Router tidak valid.');
+            $connection = (new \\App\\Routers\\RouterConnectionService($db, $routerService))->test((int) $routerId);
+            if ($connection['success']) {
+                $details = $connection['details'];
+                $version = $details['version'] ?? 'versi tidak diketahui';
+                $_SESSION['_flash'] = 'Koneksi berhasil: ' . ($details['identity'] ?? 'MikroTik') . ' · ' . $version;
+                $audit->record((int) $actor['id'], 'router.connection_succeeded', 'router', (string) $routerId, ['version' => $version]);
+            } else {
+                $_SESSION['_flash'] = 'Koneksi gagal: ' . $connection['message'];
+                $audit->record((int) $actor['id'], 'router.connection_failed', 'router', (string) $routerId);
+            }
         } elseif ($path === '/routers/status') {
             $routerId = filter_var($_POST['router_id'] ?? null, FILTER_VALIDATE_INT);
             if (!$routerId) throw new RuntimeException('Router tidak valid.');
