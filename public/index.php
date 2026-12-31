@@ -199,20 +199,138 @@ try {
         $roles = (string) ($roleQuery->fetchColumn() ?: 'Pengguna');
         $body = '<div class="dashboard-welcome"><div><h1>Dashboard</h1><p>Ringkasan operasional dan akses cepat pengelolaan DIMENSI MITRA.</p></div><div class="dashboard-date">PANEL ADMINISTRASI</div></div>' . $flashHtml;
         $kpiCards = '';
-        if ($gate->allows((int) $user['id'], 'routers.manage')) {
-            $routerCount = (int) $db->query("SELECT COUNT(*) FROM routers WHERE deleted_at IS NULL AND status = 'active'")->fetchColumn();
-            $kpiCards .= '<article class="kpi-card"><span class="kpi-icon">R</span><div class="kpi-copy"><small>Router aktif</small><strong>' . $escape(number_format($routerCount)) . '</strong></div></article>';
+        $userId = (int) $user['id'];
+        $superadminQuery = $db->prepare(
+            "SELECT 1 FROM user_roles ur
+             INNER JOIN roles r ON r.id = ur.role_id
+             WHERE ur.user_id = :user AND r.slug = 'superadmin'
+             LIMIT 1"
+        );
+        $superadminQuery->execute(['user' => $userId]);
+        $isSuperadmin = $superadminQuery->fetchColumn() !== false;
+        $agentId = null;
+        if (!$isSuperadmin) {
+            $agentQuery = $db->prepare(
+                "SELECT id FROM agents
+                 WHERE user_id = :user AND status = 'active' AND deleted_at IS NULL
+                 LIMIT 1"
+            );
+            $agentQuery->execute(['user' => $userId]);
+            $agentValue = $agentQuery->fetchColumn();
+            $agentId = $agentValue === false ? 0 : (int) $agentValue;
         }
-        if ($gate->allows((int) $user['id'], 'vouchers.manage')) {
-            $voucherCount = (int) $db->query("SELECT COUNT(*) FROM vouchers WHERE status = 'active'")->fetchColumn();
-            $kpiCards .= '<article class="kpi-card"><span class="kpi-icon">V</span><div class="kpi-copy"><small>Voucher aktif</small><strong>' . $escape(number_format($voucherCount)) . '</strong></div></article>';
+        $addKpi = static function (string $label, string $value, string $icon) use (&$kpiCards, $escape): void {
+            $kpiCards .= '<article class="kpi-card"><span class="kpi-icon">' . $escape($icon) .
+                '</span><div class="kpi-copy"><small>' . $escape($label) .
+                '</small><strong>' . $escape($value) . '</strong></div></article>';
+        };
+        if ($gate->allows($userId, 'users.view')) {
+            $count = (int) $db->query(
+                "SELECT COUNT(*) FROM users WHERE status = 'active' AND deleted_at IS NULL"
+            )->fetchColumn();
+            $addKpi('Akun aktif', number_format($count), 'A');
         }
-        if ($gate->allows((int) $user['id'], 'invoices.manage')) {
-            $invoiceCount = (int) $db->query("SELECT COUNT(*) FROM invoices WHERE status IN ('issued', 'partial')")->fetchColumn();
-            $kpiCards .= '<article class="kpi-card"><span class="kpi-icon">I</span><div class="kpi-copy"><small>Invoice berjalan</small><strong>' . $escape(number_format($invoiceCount)) . '</strong></div></article>';
+        if ($gate->allows($userId, 'agents.view')) {
+            $count = (int) $db->query(
+                "SELECT COUNT(*) FROM agents WHERE status = 'active' AND deleted_at IS NULL"
+            )->fetchColumn();
+            $addKpi('Mitra aktif', number_format($count), 'M');
+        }
+        if ($gate->allows($userId, 'routers.manage')) {
+            $count = (int) $db->query(
+                "SELECT COUNT(*) FROM routers WHERE status = 'active' AND deleted_at IS NULL"
+            )->fetchColumn();
+            $addKpi('Router aktif', number_format($count), 'R');
+        } elseif ($gate->allows($userId, 'routers.view')) {
+            $routerCount = $db->prepare(
+                "SELECT COUNT(*) FROM router_agent_assignments ra
+                 INNER JOIN routers r ON r.id = ra.router_id
+                 WHERE ra.agent_id = :agent AND ra.ended_at IS NULL
+                   AND r.status = 'active' AND r.deleted_at IS NULL"
+            );
+            $routerCount->execute(['agent' => $agentId ?? 0]);
+            $addKpi('Router aktif', number_format((int) $routerCount->fetchColumn()), 'R');
+        }
+        if ($gate->allows($userId, 'packages.manage')) {
+            $count = (int) $db->query(
+                "SELECT COUNT(*) FROM packages WHERE status = 'active' AND deleted_at IS NULL"
+            )->fetchColumn();
+            $addKpi('Paket aktif', number_format($count), 'P');
+        }
+        if ($gate->allows($userId, 'vouchers.manage')) {
+            if ($isSuperadmin) {
+                $count = (int) $db->query(
+                    "SELECT COUNT(*) FROM vouchers WHERE status = 'active'"
+                )->fetchColumn();
+            } else {
+                $voucherCount = $db->prepare(
+                    "SELECT COUNT(*) FROM vouchers WHERE status = 'active' AND owner_agent_id = :agent"
+                );
+                $voucherCount->execute(['agent' => $agentId ?? 0]);
+                $count = (int) $voucherCount->fetchColumn();
+            }
+            $addKpi('Voucher aktif', number_format($count), 'V');
+        }
+        if ($gate->allows($userId, 'sales.view')) {
+            $salesScope = $isSuperadmin ? '' : ' AND owner_agent_id = :agent';
+            $salesParams = $isSuperadmin ? [] : ['agent' => $agentId ?? 0];
+            $todaySales = $db->prepare(
+                "SELECT COUNT(*) AS total, COALESCE(SUM(sell_price), 0) AS revenue
+                 FROM sales
+                 WHERE status = 'completed' AND sold_at >= UTC_DATE()" . $salesScope
+            );
+            $todaySales->execute($salesParams);
+            $today = $todaySales->fetch(PDO::FETCH_ASSOC) ?: ['total' => 0, 'revenue' => 0];
+            $monthSales = $db->prepare(
+                "SELECT COALESCE(SUM(sell_price), 0) AS revenue,
+                        COALESCE(SUM(margin_amount), 0) AS margin
+                 FROM sales
+                 WHERE status = 'completed'
+                   AND sold_at >= DATE_FORMAT(UTC_DATE(), '%Y-%m-01')" . $salesScope
+            );
+            $monthSales->execute($salesParams);
+            $month = $monthSales->fetch(PDO::FETCH_ASSOC) ?: ['revenue' => 0, 'margin' => 0];
+            $addKpi('Penjualan hari ini', number_format((int) $today['total']), 'T');
+            $addKpi('Omzet bulan ini', 'Rp ' . number_format((float) $month['revenue'], 0, ',', '.'), 'Rp');
+            $addKpi('Margin bulan ini', 'Rp ' . number_format((float) $month['margin'], 0, ',', '.'), '↗');
+        }
+        if ($gate->allows($userId, 'invoices.view') || $gate->allows($userId, 'invoices.manage')) {
+            $invoiceScope = $isSuperadmin ? '' : ' AND agent_id = :agent';
+            $invoiceParams = $isSuperadmin ? [] : ['agent' => $agentId ?? 0];
+            $invoiceCount = $db->prepare(
+                "SELECT COUNT(*) FROM invoices
+                 WHERE status IN ('issued', 'partial')" . $invoiceScope
+            );
+            $invoiceCount->execute($invoiceParams);
+            $addKpi('Invoice berjalan', number_format((int) $invoiceCount->fetchColumn()), 'I');
         }
         if ($kpiCards !== '') {
             $body .= '<section class="dashboard-kpis">' . $kpiCards . '</section>';
+        }
+        if ($gate->allows($userId, 'sales.view')) {
+            $recentScope = $isSuperadmin ? '' : ' WHERE s.owner_agent_id = :agent';
+            $recentSales = $db->prepare(
+                "SELECT s.username_snapshot, s.package_name_snapshot, s.sell_price, s.sold_at,
+                        r.name AS router_name
+                 FROM sales s
+                 INNER JOIN routers r ON r.id = s.router_id" . $recentScope .
+                " ORDER BY s.sold_at DESC, s.id DESC LIMIT 5"
+            );
+            $recentSales->execute($isSuperadmin ? [] : ['agent' => $agentId ?? 0]);
+            $recentRows = $recentSales->fetchAll(PDO::FETCH_ASSOC);
+            $body .= '<section class="dashboard-section"><div class="dashboard-section-head"><h2>Penjualan terbaru</h2><a href="/sales">Lihat semua</a></div>';
+            if ($recentRows === []) {
+                $body .= '<div class="panel"><p class="muted">Belum ada transaksi penjualan tercatat.</p></div>';
+            } else {
+                $body .= '<div class="panel"><div class="table-scroll"><table><thead><tr><th>Waktu</th><th>Voucher</th><th>Paket</th><th>Router</th><th>Harga jual</th></tr></thead><tbody>';
+                foreach ($recentRows as $sale) {
+                    $body .= '<tr><td>' . $escape($sale['sold_at']) . '</td><td><strong>' . $escape($sale['username_snapshot']) .
+                        '</strong></td><td>' . $escape($sale['package_name_snapshot']) . '</td><td>' . $escape($sale['router_name']) .
+                        '</td><td>Rp ' . $escape(number_format((float) $sale['sell_price'], 0, ',', '.')) . '</td></tr>';
+                }
+                $body .= '</tbody></table></div></div>';
+            }
+            $body .= '</section>';
         }
         $body .= '<section class="dashboard-section"><div class="dashboard-section-head"><h2>Akses modul</h2><span>Menu sesuai hak akses</span></div><div class="module-grid">';
         if ($gate->allows((int) $user['id'], 'users.view') || $gate->allows((int) $user['id'], 'agents.view')) {
