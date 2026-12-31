@@ -383,3 +383,92 @@ input,select,textarea{border-radius:8px;font-size:12px}.label{font-size:11px}
  .dashboard-section-head h2{font-size:14px}
 }
 @media(max-width:370px){.dashboard-kpis{grid-template-columns:1fr}.kpi-card{min-height:88px}.dashboard-chart{gap:3px}}
+
+
+/* Global Cuba-inspired visual system — all application modules */
+:root{
+ --ink:#2b3448;--muted:#8791a5;--line:#e9edf4;--surface:#fff;--canvas:#f6f7fb;
+ --brand:#7366f0;--brand-dark:#6255df;--brand-soft:#f0efff;
+ --success:#22a06b;--danger:#e05b6d;--radius:12px;
+}
+body{background:#f6f7fb;color:#30384b;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;font-size:13px;letter-spacing:.005em}
+h1,h2,h3{color:#30384b;letter-spacing:-.025em}
+h1{font-size:clamp(23px,2.4vw,29px);font-weight:600}
+h2{font-size:16px;font-weight:600}
+h3{font-size:14px;font-weight:600}
+p{color:#8993a6}
+a{color:#7366f0}
+a:hover{color:#5d50d4}
+strong{font-weight:600}
+.app-frame{grid-template-columns:260px minmax(0,1fr);background:#f6f7fb}
+.sidebar{background:linear-gradient(165deg,#252b4a 0%,#202642 55%,#1c223b 100%);border-right:1px solid #303858;box-shadow:5px 0 24px #2026420a}
+.sidebar-brand{padding:7px 10px 27px}
+.sidebar-brand .brand-mark{border:0;border-radius:11px;background:linear-gradient(145deg,#8b80ff,#6658e8);box-shadow:0 6px 16px #100e3b55}
+.sidebar-brand strong{font-size:13px;font-weight:650;letter-spacing:.025em}
+.sidebar-brand small{color:#9da6c3;font-weight:600;letter-spacing:.12em}
+.nav-heading{color:#8993b2;font-size:9px;font-weight:650;letter-spacing:.13em}
+.nav-group{margin:7px 0 18px}
+.nav-link{min-height:40px;margin:3px 0;padding:9px 12px;border-radius:8px;color:#c0c6dc;font-size:12px;font-weight:450}
+.nav-link:hover{background:#ffffff0d;color:#fff}
+.nav-link.is-active{border-color:#7366f04d;background:linear-gradient(90deg,#7366f033,#7366f00d);color:#fff;box-shadow:inset 3px 0 #938aff}
+.nav-indicator{width:6px;height:6px;border-color:#7782a5;border-radius:50%}
+.nav-link.is-active .nav-indicator{border-color:#a69eff;background:#a69eff;box-shadow:0 0 0 3px #a69eff20}
+.sidebar-footer{border-color:#ffffff17}
+.user-avatar{background:#3b456b;color:#f1efff}
+.sidebar-footer .user-meta strong{font-weight:550}
+.logout-button{border-color:#ffffff20;background:#ffffff0a;color:#c8cce0}
+.logout-button:hover{border-color:#ffffff35;background:#ffffff14}
+.app-topbar{min-height:72px;border-color:#edf0f5;background:#ffffffed;box-shadow:0 3px 16px #26324b05}
+.app-topbar>div>strong{font-size:15px;font-weight:600;color:#30384b}
+.topbar-caption{color:#9ba4b5;font-size:9px;font-weight:650;letter-spacing:.13em}
+.topbar-user-meta strong{font-weight:600}
+.topbar-user-meta small{color:#9aa3b3}
+.content-area{padding-top:30px}
+.content-area>.top h1{font-weight:600;letter-spacing:-.035em}
+.content-area>.top p{color:#929bad;font-size:12px}
+.panel,.detail-card,.job-card,.sheet{border:1px solid #e9edf4;border-radius:12px;background:#fff;box-shadow:0 3px 14px #26324b08}
+.panel{padding:21px 22px}
+.panel>h2{font-size:15px;font-weight:600;letter-spacing:-.015em}
+.panel>h3{font-size:13px;font-weight:600}
+.panel>.grid>.panel{border:1px solid #edf0f6;background:#fafbfe;box-shadow:none}
+.grid{gap:15px}
+button,.button{min-height:38px;padding:9px 15px;border:1px solid #7366f0;border-radius:8px;background:#7366f0;color:#fff;font-size:12px;font-weight:550;box-shadow:0 3px 8px #7366f01c}
+button:hover,.button:hover{border-color:#6255df;background:#6255df;box-shadow:0 5px 12px #7366f033}
+button:focus-visible,.button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #b9b3ff;outline-offset:2px}
+button.secondary,.secondary{border-color:#e5e7f0;background:#f7f7fc;color:#626d82;box-shadow:none}
+button.secondary:hover,.secondary:hover{border-color:#d8d4ff;background:#f0efff;color:#6255df;box-shadow:none}
+.logout-button{box-shadow:none}
+label{margin:13px 0 6px;color:#626e83;font-size:11px;font-weight:550}
+input,select,textarea{min-height:41px;padding:9px 12px;border:1px solid #e2e7ef;border-radius:8px;background:#fff;color:#3e485d;font-size:12px;box-shadow:0 1px 2px #26324b05}
+input:hover,select:hover,textarea:hover{border-color:#cbd0df}
+input:focus,select:focus,textarea:focus{border-color:#9a91ff;box-shadow:0 0 0 3px #7366f018}
+input::placeholder,textarea::placeholder{color:#aeb6c4}
+.table-scroll,.table-wrap{border:1px solid #edf0f5;border-radius:9px;background:#fff}
+table{font-size:12px}
+th{padding:12px 13px;background:#f8f9fc;color:#8993a6;font-size:9px;font-weight:650;letter-spacing:.075em}
+td{padding:12px 13px;border-color:#f0f2f6;color:#606d82}
+td strong{color:#3d4960;font-weight:600}
+tbody tr:hover{background:#fafaff}
+.status-badge{min-height:22px;padding:4px 8px;border:1px solid transparent;border-radius:6px;font-size:9px;font-weight:600;letter-spacing:.025em}
+.status-active,.status-ok,.status-success,.status-completed,.status-paid,.status-published,.status-online,.status-up,.status-resolved{border-color:#d5f0e2;background:#edfaf3;color:#229263}
+.status-warning,.status-pending,.status-queued,.status-running,.status-unknown,.status-open{border-color:#f8e8c9;background:#fff8e9;color:#c18b2d}
+.status-error,.status-failed,.status-suspended,.status-offline,.status-critical,.status-overdue,.status-void,.status-inactive,.status-withdrawn{border-color:#f7d9de;background:#fff1f3;color:#d9576b}
+.error{border:1px solid #f6d6dc;border-radius:8px;background:#fff2f4;color:#cf5367}
+.success{border:1px solid #d3efdf;border-radius:8px;background:#effaf4;color:#21875e}
+.code-block,pre{border-color:#edf0f5;border-radius:8px;background:#f8f9fc;color:#5b6880}
+.module-card{border-radius:11px}
+.module-card:hover{border-color:#d9d5ff;box-shadow:0 8px 22px #30305c10}
+.detail-card,.job-card{padding:17px 19px}
+.job-card>.top strong:last-child{border-color:#e9eaf4;background:#f8f8fc;color:#737d91}
+.auth-brand .brand-mark{background:linear-gradient(145deg,#8b80ff,#6658e8)}
+.auth-panel{box-shadow:0 10px 34px #26324b0d}
+@media(max-width:900px){
+ .sidebar{background:linear-gradient(90deg,#252b4a,#202642)}
+ .nav-link.is-active{box-shadow:inset 0 -2px #a69eff}
+}
+@media(max-width:640px){
+ .content-area{padding-top:20px}
+ .panel{padding:17px 15px}
+ .app-topbar{box-shadow:0 2px 10px #26324b05}
+}
+@media(prefers-reduced-motion:reduce){.kpi-card,.module-card,.nav-link,button,.button{transition:none!important}}
