@@ -319,7 +319,6 @@ input,select,textarea{border-radius:8px;font-size:12px}.label{font-size:11px}
 }
 
 
-/* Cuba-inspired dashboard workspace */
 .dashboard-welcome{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin:2px 0 26px;padding:4px 0 2px}
 .dashboard-welcome>div:first-child{min-width:0}
 .dashboard-welcome h1{margin:5px 0 7px;font-size:clamp(25px,2.5vw,32px);font-weight:620;letter-spacing:-.045em;line-height:1.2}
@@ -385,7 +384,6 @@ input,select,textarea{border-radius:8px;font-size:12px}.label{font-size:11px}
 @media(max-width:370px){.dashboard-kpis{grid-template-columns:1fr}.kpi-card{min-height:88px}.dashboard-chart{gap:3px}}
 
 
-/* Global Cuba-inspired visual system — all application modules */
 :root{
  --ink:#2b3448;--muted:#8791a5;--line:#e9edf4;--surface:#fff;--canvas:#f6f7fb;
  --brand:#7366f0;--brand-dark:#6255df;--brand-soft:#f0efff;
