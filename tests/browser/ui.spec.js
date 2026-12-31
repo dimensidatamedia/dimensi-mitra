@@ -66,7 +66,11 @@ test('login, module navigation and responsive layouts', async ({ page }) => {
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
       const response = await page.goto(path);
       expect(response.status(), `${path} should render successfully`).toBe(200);
-      await expect(page.locator('main.content-area h1').first()).toHaveText(heading);
+      if (path === '/dashboard') {
+        await expect(page.locator('.dashboard-welcome h1')).toContainText('Selamat datang,');
+      } else {
+        await expect(page.locator('main.content-area h1').first()).toHaveText(heading);
+      }
       await expect(page.locator('.sidebar')).toBeVisible();
       await expect(page.locator('nav[aria-label="Navigasi utama"]')).toBeVisible();
       await expect(page.locator('.app-topbar')).toBeVisible();
