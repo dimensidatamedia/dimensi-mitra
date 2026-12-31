@@ -198,20 +198,22 @@ try {
         $roleQuery->execute(['id' => $user['id']]);
         $roles = (string) ($roleQuery->fetchColumn() ?: 'Pengguna');
         $body = '<div class="dashboard-welcome"><div><h1>Dashboard</h1><p>Ringkasan operasional dan akses cepat pengelolaan DIMENSI MITRA.</p></div><div class="dashboard-date">PANEL ADMINISTRASI</div></div>' . $flashHtml;
-        $body .= '<section class="dashboard-kpis">';
+        $kpiCards = '';
         if ($gate->allows((int) $user['id'], 'routers.manage')) {
             $routerCount = (int) $db->query("SELECT COUNT(*) FROM routers WHERE deleted_at IS NULL AND status = 'active'")->fetchColumn();
-            $body .= '<article class="kpi-card"><span class="kpi-icon">R</span><div class="kpi-copy"><small>Router aktif</small><strong>' . $escape(number_format($routerCount)) . '</strong></div></article>';
+            $kpiCards .= '<article class="kpi-card"><span class="kpi-icon">R</span><div class="kpi-copy"><small>Router aktif</small><strong>' . $escape(number_format($routerCount)) . '</strong></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'vouchers.manage')) {
             $voucherCount = (int) $db->query("SELECT COUNT(*) FROM vouchers WHERE status = 'active'")->fetchColumn();
-            $body .= '<article class="kpi-card"><span class="kpi-icon">V</span><div class="kpi-copy"><small>Voucher aktif</small><strong>' . $escape(number_format($voucherCount)) . '</strong></div></article>';
+            $kpiCards .= '<article class="kpi-card"><span class="kpi-icon">V</span><div class="kpi-copy"><small>Voucher aktif</small><strong>' . $escape(number_format($voucherCount)) . '</strong></div></article>';
         }
         if ($gate->allows((int) $user['id'], 'invoices.manage')) {
             $invoiceCount = (int) $db->query("SELECT COUNT(*) FROM invoices WHERE status IN ('issued', 'partial')")->fetchColumn();
-            $body .= '<article class="kpi-card"><span class="kpi-icon">I</span><div class="kpi-copy"><small>Invoice berjalan</small><strong>' . $escape(number_format($invoiceCount)) . '</strong></div></article>';
+            $kpiCards .= '<article class="kpi-card"><span class="kpi-icon">I</span><div class="kpi-copy"><small>Invoice berjalan</small><strong>' . $escape(number_format($invoiceCount)) . '</strong></div></article>';
         }
-        $body .= '</section>';
+        if ($kpiCards !== '') {
+            $body .= '<section class="dashboard-kpis">' . $kpiCards . '</section>';
+        }
         $body .= '<section class="dashboard-section"><div class="dashboard-section-head"><h2>Akses modul</h2><span>Menu sesuai hak akses</span></div><div class="module-grid">';
         if ($gate->allows((int) $user['id'], 'users.view') || $gate->allows((int) $user['id'], 'agents.view')) {
             $body .= '<article class="panel module-card"><div class="top"><div><h2>Manajemen akun</h2><p>Kelola akun platform dan profil Mitra.</p></div><a class="button" href="/accounts">Buka</a></div></article>';
@@ -1163,7 +1165,7 @@ try {
                 '<div><label>Mulai periode</label><input type="date" name="period_start" required></div><div><label>Akhir periode</label><input type="date" name="period_end" required></div></div>' .
                 '<p><button type="submit">Terbitkan snapshot</button></p></form><p class="muted">Penerbitan ulang pada Mitra dan periode yang sama membuat revisi baru; revisi lama tetap tersimpan.</p></section>';
         }
-        $body .= '<section class="panel"><h2>Publikasi laporan</h2><div class="table-scroll"><table><thead><tr><th>Judul</th><th>Mitra</th><th>Periode</th><th>Revisi</th><th>Penjualan</th><th>HPP</th><th>Harga jual</th><th>Margin</th><th>Status</th><th>Aksi</th></tr></thead><tbody>';
+        $body .= '<section class="panel"><h2>Publikasi laporan</h2><div class="table-scroll"><table><thead><tr><th>Judul</th><th>Mitra</th><th>Periode</th><th>Revisi</th><th>Penjualan</th><th>HPP</th><th>Harga jual</th><th>Margin</th><th>Status</th><th>Aksi</th><th>Cetak</th></tr></thead><tbody>';
         foreach ($reports as $report) {
             $snapshot = $report['snapshot'] ?? [];
             $summary = $snapshot['summary'] ?? [];
