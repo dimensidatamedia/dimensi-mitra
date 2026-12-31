@@ -19,6 +19,18 @@ $assert = static function (bool $condition, string $message) use (&$tests): void
     }
 };
 
+$userServiceReflection = new ReflectionClass(UserManagementService::class);
+$userCreateMethod = $userServiceReflection->getMethod('createAccount');
+$userCreateMethod->setAccessible(true);
+$userService = $userServiceReflection->newInstanceWithoutConstructor();
+$shortPasswordRejected = false;
+try {
+    $userCreateMethod->invoke($userService, 'Test User', 'test@example.com', 'ShortPass1!', 'mitra', null, 1);
+} catch (ReflectionException|RuntimeException) {
+    $shortPasswordRejected = true;
+}
+$assert($shortPasswordRejected, 'account creation rejects passwords shorter than 12 characters before database access');
+
 $legacyChallenge = '0123456789abcdef0123456789abcdef';
 $expectedLegacyResponse = '00' . md5("\x00" . 'router-password' . hex2bin($legacyChallenge));
 $assert(
