@@ -275,3 +275,45 @@ input,select,textarea{border-radius:8px;font-size:12px}.label{font-size:11px}
 @media(max-width:640px){.app-topbar{padding:10px 14px}.topbar-user-meta{display:none}.dashboard-welcome{align-items:flex-start;flex-direction:column;gap:10px}
 .dashboard-welcome h1{font-size:23px}.dashboard-date{padding:6px 9px}.dashboard-kpis{grid-template-columns:1fr;gap:9px}
 .kpi-card{padding:13px 15px}.kpi-copy strong{font-size:21px}.content-area{padding:18px 13px 30px}.module-grid{grid-template-columns:1fr}}
+
+
+/* Dashboard refinement — softer typography and layered statistic cards */
+.dashboard-welcome{align-items:center;margin-bottom:26px}
+.dashboard-welcome h1{font-size:clamp(25px,2.8vw,31px);font-weight:620;letter-spacing:-.045em;line-height:1.12;color:#172b49}
+.dashboard-welcome p{margin-top:8px;color:#74839a;font-size:13px;font-weight:400;letter-spacing:0;line-height:1.65}
+.dashboard-date{border:0;border-radius:999px;background:#eaf0fa;color:#58709a;font-size:9px;font-weight:650;letter-spacing:.12em;padding:8px 13px}
+.dashboard-kpis{gap:15px;margin-bottom:26px}
+.kpi-card{position:relative;isolation:isolate;overflow:hidden;min-height:112px;align-items:center;gap:15px;padding:20px;border:1px solid #e5ebf4;border-radius:15px;background:linear-gradient(145deg,#fff 0%,#fbfcff 100%);box-shadow:0 5px 18px #253c5b09;transition:transform .2s ease,border-color .2s ease,box-shadow .2s ease}
+.kpi-card:before{position:absolute;z-index:-1;top:-36px;right:-26px;width:112px;height:112px;border-radius:50%;background:radial-gradient(circle,#eaf1ff 0%,#f5f8ff 56%,transparent 72%);content:""}
+.kpi-card:after{position:absolute;bottom:0;left:20px;width:34px;height:2px;border-radius:2px;background:linear-gradient(90deg,#6f91df,#c5d5f5);content:""}
+.kpi-card:hover{transform:translateY(-2px);border-color:#d5e0f1;box-shadow:0 10px 24px #253c5b12}
+.kpi-icon{width:43px;height:43px;flex-basis:43px;border:1px solid #e0e9fb;border-radius:13px;background:linear-gradient(145deg,#f2f6ff,#e8efff);color:#426bc2;font-size:13px;font-weight:650;box-shadow:0 3px 8px #315fce0d}
+.kpi-copy small{color:#7e8ba0;font-size:9px;font-weight:600;letter-spacing:.105em;text-transform:uppercase}
+.kpi-copy strong{margin-top:7px;color:#263b5b;font-size:clamp(21px,2vw,25px);font-weight:620;letter-spacing:-.045em;line-height:1.12}
+.dashboard-section{margin-bottom:25px}
+.dashboard-section-head{margin-bottom:13px}
+.dashboard-section-head h2{color:#344762;font-size:14px;font-weight:580;letter-spacing:-.018em}
+.dashboard-section-head span{font-weight:550;letter-spacing:.07em}
+.dashboard-section>.panel{padding:5px 18px 10px;border:1px solid #e6ebf3;border-radius:15px;background:linear-gradient(180deg,#fff,#fcfdff);box-shadow:0 5px 18px #253c5b08}
+.dashboard-section>.panel .table-scroll{margin-top:8px;border:0;border-radius:10px}
+.dashboard-section>.panel table{font-size:12px}
+.dashboard-section>.panel th{background:#f7f9fd;color:#8290a5;font-size:9px;font-weight:600;letter-spacing:.08em}
+.dashboard-section>.panel td{padding-top:13px;padding-bottom:13px;color:#53647d;font-weight:400}
+.dashboard-section>.panel td strong{color:#2e4260;font-weight:580}
+.dashboard-section>.panel tbody tr:hover{background:#f7f9fd}
+.dashboard-section>.panel>.muted,.dashboard-section>.panel>p{padding:12px 2px;color:#8592a6;font-size:12px}
+.dashboard-account{margin-top:5px;padding:16px 18px;border:1px solid #e6ebf3;border-radius:14px;background:linear-gradient(110deg,#fff 0%,#f9fbff 100%);box-shadow:0 4px 14px #253c5b07}
+.dashboard-account .user-avatar{border:1px solid #dce7fb;background:linear-gradient(145deg,#edf3ff,#dfeaff);color:#4267b5;font-weight:600}
+.dashboard-account strong{color:#344762;font-size:12px;font-weight:580}
+.dashboard-account small{color:#8794a8;font-size:10px;font-weight:400}
+@media(max-width:640px){
+ .dashboard-welcome{margin-bottom:20px}
+ .dashboard-welcome h1{font-size:25px}
+ .dashboard-welcome p{font-size:12px}
+ .dashboard-kpis{gap:10px;margin-bottom:20px}
+ .kpi-card{min-height:94px;padding:15px 16px;border-radius:13px}
+ .kpi-card:after{left:16px}
+ .kpi-copy strong{font-size:22px}
+ .dashboard-section>.panel{padding:4px 12px 8px}
+ .dashboard-account{padding:13px}
+}
