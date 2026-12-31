@@ -86,7 +86,7 @@ try {
         $safeTitle = $escape($title);
         $currentUser = AuthGuard::user();
         echo '<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f5f7fb"><title>' . $safeTitle . ' · ' . $name . '</title>';
-        echo '<link rel="stylesheet" href="/assets/app.css?v=7"></head><body>';
+        echo '<link rel="stylesheet" href="/assets/app.css?v=8"></head><body>';
         if ($currentUser === null) {
             echo '<main class="shell shell-auth"><div class="auth-brand"><span class="brand-mark">DM</span><span>' . $name . '</span></div>' . $body . '</main>';
         } else {
@@ -197,7 +197,7 @@ try {
         $roleQuery = $db->prepare('SELECT GROUP_CONCAT(r.name ORDER BY r.name SEPARATOR ", ") FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = :id');
         $roleQuery->execute(['id' => $user['id']]);
         $roles = (string) ($roleQuery->fetchColumn() ?: 'Pengguna');
-        $body = '<div class="dashboard-welcome"><div><h1>Dashboard</h1><p>Ringkasan operasional dan akses cepat pengelolaan DIMENSI MITRA.</p></div><div class="dashboard-date">PANEL ADMINISTRASI</div></div>' . $flashHtml;
+        $body = '<div class="dashboard-welcome"><div><span class="dashboard-eyebrow">OVERVIEW</span><h1>Selamat datang, ' . $escape($user['name']) . '</h1><p>Pantau aktivitas dan performa operasional DIMENSI MITRA.</p></div><div class="dashboard-date"><span class="dashboard-live-dot"></span>SISTEM OPERASIONAL</div></div>' . $flashHtml;
         $kpiCards = '';
         $userId = (int) $user['id'];
         $superadminQuery = $db->prepare(
@@ -308,6 +308,44 @@ try {
             $body .= '<section class="dashboard-kpis">' . $kpiCards . '</section>';
         }
         if ($gate->allows($userId, 'sales.view')) {
+            $dailySalesQuery = $db->prepare(
+                "SELECT DATE(sold_at) AS sale_date, COUNT(*) AS total,
+                        COALESCE(SUM(sell_price), 0) AS revenue
+                 FROM sales
+                 WHERE status = 'completed'
+                   AND sold_at >= DATE_SUB(UTC_DATE(), INTERVAL 6 DAY)" . $salesScope . "
+                 GROUP BY DATE(sold_at)
+                 ORDER BY sale_date ASC"
+            );
+            $dailySalesQuery->execute($salesParams);
+            $dailySalesRows = $dailySalesQuery->fetchAll(PDO::FETCH_ASSOC);
+            $dailySalesMap = [];
+            foreach ($dailySalesRows as $dailyRow) {
+                $dailySalesMap[(string) $dailyRow['sale_date']] = $dailyRow;
+            }
+            $chartMax = 0.0;
+            foreach ($dailySalesRows as $dailyRow) {
+                $chartMax = max($chartMax, (float) $dailyRow['revenue']);
+            }
+            $chartBars = '';
+            $weekdayLabels = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+            $chartToday = new DateTimeImmutable('today', new DateTimeZone('UTC'));
+            for ($dayOffset = 6; $dayOffset >= 0; $dayOffset--) {
+                $chartDate = $chartToday->modify('-' . $dayOffset . ' days');
+                $chartKey = $chartDate->format('Y-m-d');
+                $dayData = $dailySalesMap[$chartKey] ?? ['total' => 0, 'revenue' => 0];
+                $revenue = (float) $dayData['revenue'];
+                $barHeight = $chartMax > 0 ? max(4, (int) round(($revenue / $chartMax) * 100)) : 4;
+                $weekday = $weekdayLabels[(int) $chartDate->format('w')];
+                $chartBars .= '<div class="dashboard-chart-column"><div class="dashboard-chart-value">Rp ' .
+                    $escape(number_format($revenue, 0, ',', '.')) . '</div><div class="dashboard-chart-track"><span style="height:' .
+                    $barHeight . '%"></span></div><small>' . $escape($weekday) . '</small></div>';
+            }
+            $weekTotal = array_sum(array_map(static fn (array $row): float => (float) $row['revenue'], $dailySalesRows));
+            $weekTransactions = array_sum(array_map(static fn (array $row): int => (int) $row['total'], $dailySalesRows));
+            $body .= '<section class="dashboard-insights"><article class="panel dashboard-chart-panel"><div class="dashboard-panel-heading"><div><span class="dashboard-eyebrow">PERFORMA</span><h2>Aktivitas penjualan</h2><p>Omzet 7 hari terakhir</p></div><span class="dashboard-period">7 HARI</span></div><div class="dashboard-chart-summary"><strong>Rp ' .
+                $escape(number_format($weekTotal, 0, ',', '.')) . '</strong><span>' . $escape(number_format($weekTransactions)) .
+                ' transaksi</span></div><div class="dashboard-chart">' . $chartBars . '</div></article></section>';
             $recentScope = $isSuperadmin ? '' : ' WHERE s.owner_agent_id = :agent';
             $recentSales = $db->prepare(
                 "SELECT s.username_snapshot, s.package_name_snapshot, s.sell_price, s.sold_at,
