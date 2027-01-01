@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\\Security\\CsrfToken;
+use App\Security\CsrfToken;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
@@ -35,7 +35,7 @@ $frontController = file_get_contents(dirname(__DIR__) . '/public/index.php');
 if (!is_string($frontController)) {
     throw new RuntimeException('Cannot read front controller for CSRF route audit.');
 }
-$postBranches = preg_match_all("/if\\s*\\(\\$method\\s*===\\s*'POST'/", $frontController);
+$postBranches = substr_count($frontController, "if (\$method === 'POST'");
 $csrfChecks = substr_count($frontController, 'CsrfToken::validate(');
 if ($postBranches !== 19 || $csrfChecks !== $postBranches) {
     throw new RuntimeException('Every POST route branch must include an explicit CSRF validation.');
