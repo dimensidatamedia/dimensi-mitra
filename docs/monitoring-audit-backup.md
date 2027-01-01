@@ -44,5 +44,5 @@ The command requires the filename to exist in the configured backup catalog, che
 ## Limitations before production
 - Offsite replication provider/credentials and retention policy are not configured by this code.
 - Automated restore drills and application-file/configuration backup are still operational tasks.
-- A successful backup command does not prove a recoverable application until restore is tested.
+- Restore validates the exact end-of-stream marker and rejects trailing bytes, truncated headers/chunks, oversized chunks, failed authentication, and incomplete SQL writes/import streams.\n- MariaDB SQL import is not transactional as a whole: if the client fails partway through, the target database may already be partially modified. Preserve a separate pre-restore backup and test recovery against an isolated database first.\n- A successful backup command does not prove a recoverable application until restore is tested.
 - Keep `APP_KEY` and `BACKUP_ENCRYPTION_KEY` independently backed up. Losing either key has different consequences.
