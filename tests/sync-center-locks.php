@@ -45,7 +45,7 @@ $checks = [
     'router locks are explicitly released on the same database connection' =>
         str_contains($source, 'SELECT RELEASE_LOCK(:lock_name)'),
     'lock identity is stable per router across workers and recovery' =>
-        substr_count($source, "'dm_sync_router_' . $routerId") === 2,
+        substr_count($source, "'dm_sync_router_' . " . '$routerId') === 2,
 ];
 
 foreach ($checks as $description => $passed) {
