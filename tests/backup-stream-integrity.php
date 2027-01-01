@@ -59,6 +59,7 @@ file_put_contents($permissionFile, 'encrypted-test-data');
 chmod($permissionFile, 0644);
 $securePrivateFile = (new ReflectionClass(EncryptedDatabaseBackupService::class))->getMethod('securePrivateFile');
 $securePrivateFile->invoke($permissionService($privateDirectory), $permissionFile);
+clearstatcache(true, $permissionFile);
 $assert((fileperms($permissionFile) & 0777) === 0600, 'backup artifact permissions are enforced as 0600');
 @unlink($permissionFile);
 
