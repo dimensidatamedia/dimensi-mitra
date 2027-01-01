@@ -19,7 +19,7 @@ final class CsrfToken
         return $_SESSION[self::SESSION_KEY];
     }
 
-    public static function validate(?string $submitted): bool
+    public static function validate(mixed $submitted): bool
     {
         self::ensureSession();
 
