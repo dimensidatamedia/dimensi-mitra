@@ -507,12 +507,12 @@ try {
                 '<div class="grid"><div><label>Kode router</label><input name="code" maxlength="40" pattern="[A-Za-z0-9_-]{3,40}" required></div>' .
                 '<div><label>Nama router</label><input name="name" maxlength="120" required></div>' .
                 '' .
-                '<div><label for="router-address">Alamat endpoint</label><input id="router-address" name="address" placeholder="remote.dimensi.net" autocomplete="off" required></div>' .
-                '<div><label for="router-port">Port endpoint</label><input id="router-port" type="number" name="port" min="1" max="65535" value="2101" required></div>' .
+                '<div><label for="router-address">Alamat endpoint</label><input id="router-address" name="address" placeholder="10.10.0.2" autocomplete="off" required></div>' .
+                '<div><label for="router-port">Port endpoint</label><input id="router-port" type="number" name="port" min="1" max="65535" value="8728" required></div>' .
                 '<input type="hidden" name="tls" value="0">' .
                 '<div><label for="router-username">Username API</label><input id="router-username" name="username" maxlength="128" autocomplete="username" required></div>' .
                 '<div><label for="router-password">Password API</label><input id="router-password" type="password" name="password" maxlength="1024" autocomplete="new-password" required></div></div>' .
-                '<p class="muted">Isi endpoint seperti remote.dimensi.net dan port 2101. Versi RouterOS akan dideteksi otomatis saat tes koneksi; kredensial disimpan terenkripsi.</p><button type="submit">Simpan router</button></form></section>';
+                '<p class="muted">Isi IP privat router yang dapat dijangkau melalui VPN (mis. 10.10.0.2) dan port API 8728. Untuk API-SSL gunakan port 8729 dengan sertifikat tepercaya. Hostname/IP publik dan port NAT ditolak; kredensial disimpan terenkripsi.</p><button type="submit">Simpan router</button></form></section>';
         }
 
         $body .= '<section class="panel"><h2>Daftar router</h2><div class="table-scroll"><table><thead><tr><th>Kode / Nama</th><th>Endpoint API</th><th>Versi</th><th>Mitra</th><th>Status</th>' . ($isAdmin ? '<th>Aksi</th>' : '') . '</tr></thead><tbody>';

@@ -102,7 +102,9 @@ $routerManagement = new ReflectionClass(\App\Routers\RouterManagementService::cl
 $addressValidator = $routerManagement->getMethod('isValidRouterAddress');
 $addressValidator->setAccessible(true);
 $routerManagementInstance = $routerManagement->newInstanceWithoutConstructor();
-$assert($addressValidator->invoke($routerManagementInstance, 'remote.dimensi.net') === true, 'valid public router hostname is accepted');
+$assert($addressValidator->invoke($routerManagementInstance, 'remote.dimensi.net') === false, 'public router hostname is rejected to protect API credentials');
+$assert($addressValidator->invoke($routerManagementInstance, '203.0.113.10') === false, 'public IPv4 endpoint is rejected');
+$assert($addressValidator->invoke($routerManagementInstance, 'fd12:3456:789a::2') === true, 'private VPN IPv6 ULA address is accepted');
 $assert($addressValidator->invoke($routerManagementInstance, '10.10.0.2') === true, 'private VPN IPv4 address remains accepted');
 $assert($addressValidator->invoke($routerManagementInstance, '192.168.88.1') === true, 'private LAN IPv4 address remains accepted');
 $assert($addressValidator->invoke($routerManagementInstance, '127.0.0.1') === false, 'loopback router address is rejected');
@@ -116,7 +118,7 @@ $validRouterInput = [
     'code' => 'RTR001',
     'name' => 'Router Test',
     'version' => 'v6',
-    'address' => 'remote.dimensi.net',
+    'address' => '10.10.0.2',
     'tls' => '0',
     'username' => 'api-user',
     'password' => 'test-password',
@@ -129,12 +131,21 @@ $acceptedPort = static function (array $input) use ($routerInputValidator, $rout
         return false;
     }
 };
-$assert($acceptedPort($validRouterInput + ['port' => '2101']), 'forwarded external API port 2101 is accepted');
+$assert(!$acceptedPort($validRouterInput + ['port' => '2101']), 'forwarded public NAT port 2101 is rejected');
 $assert($acceptedPort($validRouterInput + ['port' => '8728']), 'standard API port 8728 is accepted');
 $assert($acceptedPort(array_merge($validRouterInput, ['tls' => '1', 'port' => '8729'])), 'TLS API port 8729 is accepted');
 $assert(!$acceptedPort(array_merge($validRouterInput, ['port' => '8728junk'])), 'malformed API port is rejected');
 $assert(!$acceptedPort(array_merge($validRouterInput, ['port' => '9999'])), 'unsupported API port is rejected');
-$assert(!$acceptedPort(array_merge($validRouterInput, ['tls' => '1', 'port' => '2101'])), 'forwarded non-TLS port cannot be used with TLS');
+$assert(!$acceptedPort(array_merge($validRouterInput, ['tls' => '1', 'port' => '8728'])), 'plain API port cannot be used with TLS');
+$assert(!$acceptedPort(array_merge($validRouterInput, ['tls' => '0', 'port' => '8729'])), 'TLS API port cannot be used without TLS');
+$assert(!$acceptedPort(array_merge($validRouterInput, ['address' => 'remote.dimensi.net'])), 'public endpoint cannot be used for router credentials');
+$routerServiceSource = file_get_contents(dirname(__DIR__) . '/app/Routers/RouterManagementService.php');
+$assert(
+    is_string($routerServiceSource)
+        && str_contains($routerServiceSource, 'Endpoint router tersimpan tidak aman.')
+        && preg_match('/public function connectionCredentials\\([\\s\\S]*?isValidRouterAddress\\(\\$address\\)/', $routerServiceSource) === 1,
+    'legacy stored public router endpoints are rejected before credentials are decrypted'
+);
 
 $monitoringMethod = new ReflectionMethod(RouterOsApiClient::class, 'readMonitoringSnapshot');
 $assert($monitoringMethod->isPublic(), 'read-only RouterOS monitoring snapshot is exposed');
