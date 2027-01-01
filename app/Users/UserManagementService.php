@@ -53,8 +53,8 @@ final class UserManagementService
         if ($name === '' || mb_strlen($name) > 150 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new RuntimeException('Nama atau email tidak valid.');
         }
-        if (strlen($password) < 6 || strlen($password) > 200) {
-            throw new RuntimeException('Password harus 6–200 karakter.');
+        if (strlen($password) < 12 || strlen($password) > 200) {
+            throw new RuntimeException('Password harus 12–200 karakter.');
         }
 
         $this->db->beginTransaction();
