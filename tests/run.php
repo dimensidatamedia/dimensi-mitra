@@ -344,12 +344,16 @@ $assert($sessionExpiry->invoke(null, $now, $now - 100, $now - 101) === true, 'in
 $sessionSource = file_get_contents(dirname(__DIR__) . '/app/Security/SessionManager.php');
 $assert(
     is_string($sessionSource)
-        && str_contains($sessionSource, "ini_set('session.use_strict_mode', '1')")
-        && str_contains($sessionSource, "ini_set('session.use_trans_sid', '0')")
+        && str_contains($sessionSource, "self::configureIni('session.use_strict_mode', '1')")
+        && str_contains($sessionSource, "self::configureIni('session.use_trans_sid', '0')")
         && str_contains($sessionSource, "'httponly' => true")
         && str_contains($sessionSource, "'samesite' => 'Lax'")
-        && str_contains($sessionSource, 'auth_user'),
-    'session cookies use strict mode, cookie-only transport, HttpOnly, and SameSite=Lax, while preserving new anonymous CSRF sessions'
+        && str_contains($sessionSource, 'auth_user')
+        && str_contains($sessionSource, 'self::configureIni(')
+        && str_contains($sessionSource, 'ini_get($name) !== $value')
+        && str_contains($sessionSource, 'session_set_cookie_params([')
+        && str_contains($sessionSource, 'if (!session_start())'),
+    'session security settings and cookie parameters are verified, and session startup fails closed if configuration fails'
 );
 $assert(
     substr_count($frontController, 'SessionManager::enforceLifetime($secureCookie);') === 2,
