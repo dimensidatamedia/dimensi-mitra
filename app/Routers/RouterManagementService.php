@@ -209,24 +209,10 @@ final class RouterManagementService
 
     private function isValidRouterAddress(string $address): bool
     {
-        if ($this->isPrivateVpnAddress($address)) return true;
-        if (filter_var($address, FILTER_VALIDATE_IP) !== false) return false;
-        if ($address === '' || strlen($address) > 253 || str_ends_with($address, '.')) return false;
-
-        $host = strtolower($address);
-        // Only the explicitly configured public gateway is allowed. This prevents
-        // arbitrary hostnames from turning the router connector into an SSRF proxy.
-        if ($host !== 'remote.dimensi.net') return false;
-
-        $labels = explode('.', $host);
-        if (count($labels) < 2) return false;
-        foreach ($labels as $label) {
-            if (strlen($label) > 63
-                || !preg_match('/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/', $label)) {
-                return false;
-            }
-        }
-        return true;
+        // RouterOS API credentials must only be sent to an address inside the
+        // private VPN/LAN ranges. Public hosts are rejected to prevent plaintext
+        // API authentication from silently traversing the internet.
+        return $this->isPrivateVpnAddress($address);
     }
 
     private function validate(array $input, bool $requirePassword = true): array
@@ -246,12 +232,12 @@ final class RouterManagementService
         if ($name === '' || mb_strlen($name) > 120) throw new RuntimeException('Nama router tidak valid.');
         if (!in_array($version, ['v6', 'v7', 'unknown'], true)) throw new RuntimeException('Versi RouterOS tidak valid.');
         if (!$this->isValidRouterAddress($address)) {
-            throw new RuntimeException('Alamat router harus berupa IP privat/VPN atau nama host domain yang valid.');
+            throw new RuntimeException('Alamat router wajib berupa IP privat/VPN (IPv4 RFC1918 atau IPv6 ULA).');
         }
-        if (!in_array($port, [2101, 8728, 8729], true)
+        if (!in_array($port, [8728, 8729], true)
             || ($tls && $port !== 8729)
-            || (!$tls && $port === 8729)) {
-            throw new RuntimeException('Port API yang didukung: 2101 atau 8728 tanpa TLS, dan 8729 dengan TLS.');
+            || (!$tls && $port !== 8728)) {
+            throw new RuntimeException('Port API VPN yang didukung: 8728 tanpa TLS atau 8729 dengan TLS.');
         }
         if ($username === '' || mb_strlen($username) > 128) throw new RuntimeException('Username API router tidak valid.');
         if (($requirePassword && $password === '') || strlen($password) > 1024) {
