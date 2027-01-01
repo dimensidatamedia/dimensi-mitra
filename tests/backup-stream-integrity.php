@@ -49,6 +49,25 @@ $expectFailure(
 $assert((fileperms($sharedDirectory) & 0777) === 0755, 'existing directory permissions are never changed');
 $ensureDirectory->invoke($permissionService($privateDirectory));
 $assert((fileperms($privateDirectory) & 0777) === 0700, 'existing private backup directory remains unchanged');
+$assertPrivateDirectory = (new ReflectionClass(EncryptedDatabaseBackupService::class))->getMethod('assertPrivateDirectory');
+$expectFailure(
+    static fn () => $assertPrivateDirectory->invoke($permissionService($sharedDirectory)),
+    'restore directory validation rejects group/other access'
+);
+$assertPrivateDirectory->invoke($permissionService($privateDirectory));
+$symlinkDirectory = $temporaryRoot . DIRECTORY_SEPARATOR . 'linked';
+if (function_exists('symlink') && @symlink($privateDirectory, $symlinkDirectory)) {
+    $expectFailure(
+        static fn () => $assertPrivateDirectory->invoke($permissionService($symlinkDirectory)),
+        'restore directory validation rejects symbolic links'
+    );
+    unlink($symlinkDirectory);
+}
+$restoreSource = file_get_contents(dirname(__DIR__) . '/app/Backups/EncryptedDatabaseBackupService.php');
+$assert(
+    is_string($restoreSource) && preg_match('/public function restore\\([\\s\\S]*?\\$this->assertPrivateDirectory\\(\\);/', $restoreSource) === 1,
+    'restore validates backup directory privacy before accessing backup records'
+);
 // Backup artifacts must be mode 0600 before the operation can report success.
 // Use an independent temp file so this check does not depend on the directory-test fixture.
 $permissionFile = tempnam(sys_get_temp_dir(), 'dm-backup-artifact-');

@@ -147,17 +147,21 @@ final class EncryptedDatabaseBackupService
         }
     }
 
+    private function assertPrivateDirectory(): void
+    {
+        if (is_link($this->directory) || !is_dir($this->directory)) {
+            throw new RuntimeException('Backup directory must exist and must not be a symbolic link.');
+        }
+        $permissions = fileperms($this->directory);
+        if ($permissions === false || ($permissions & 0077) !== 0) {
+            throw new RuntimeException('Existing backup directory must already have private permissions (no group or other access).');
+        }
+    }
+
     private function ensureDirectory(): void
     {
-        if (is_link($this->directory)) {
-            throw new RuntimeException('Backup directory must not be a symbolic link.');
-        }
-
-        if (is_dir($this->directory)) {
-            $permissions = fileperms($this->directory);
-            if ($permissions === false || ($permissions & 0077) !== 0) {
-                throw new RuntimeException('Existing backup directory must already have private permissions (no group or other access).');
-            }
+        if (is_dir($this->directory) || is_link($this->directory)) {
+            $this->assertPrivateDirectory();
             return;
         }
 
