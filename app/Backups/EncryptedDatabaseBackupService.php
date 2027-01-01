@@ -112,7 +112,7 @@ final class EncryptedDatabaseBackupService
 
         $sqlPath = tempnam(sys_get_temp_dir(), 'dm-restore-');
         if ($sqlPath === false) throw new RuntimeException('Cannot create temporary restore file.');
-        @chmod($sqlPath, 0600);
+        $this->securePrivateFile($sqlPath);
         try {
             $this->decryptToSql($real, $sqlPath);
             $this->importSql($sqlPath);
@@ -138,12 +138,12 @@ final class EncryptedDatabaseBackupService
     private function securePrivateFile(string $path): void
     {
         if (!chmod($path, 0600)) {
-            throw new RuntimeException('Cannot secure backup file permissions.');
+            throw new RuntimeException('Cannot secure private file permissions.');
         }
         clearstatcache(true, $path);
         $permissions = fileperms($path);
         if ($permissions === false || ($permissions & 0777) !== 0600) {
-            throw new RuntimeException('Backup file permissions are not securely restricted.');
+            throw new RuntimeException('Private file permissions are not securely restricted.');
         }
     }
 
