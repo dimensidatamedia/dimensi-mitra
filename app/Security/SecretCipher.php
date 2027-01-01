@@ -41,7 +41,7 @@ final class SecretCipher
     public static function decrypt(string $payload): string
     {
         if (str_starts_with($payload, 'v1:')) {
-            $key = self::legacyKey();
+            $keys = [self::legacyKey()];
             $aad = self::LEGACY_AAD;
         } elseif (str_starts_with($payload, 'v2:')) {
             $aad = self::CURRENT_AAD;
