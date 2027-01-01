@@ -60,20 +60,44 @@ final class SyncCenterService
     }
 
     /**
-     * Return work abandoned by a terminated CLI process to the queue.
-     * Sales writes are idempotent, so re-reading usage counters is safe.
+     * Requeue only stale items whose router is not currently owned by a worker.
+     * The advisory lock is shared with processNext() and is connection-scoped.
      */
     public function recoverStaleItems(int $staleMinutes = 15): int
     {
         $staleMinutes = max(5, min(120, $staleMinutes));
-        $recover = $this->db->prepare(
-            "UPDATE sync_job_items
-             SET status = 'queued', started_at = NULL,
-                 error_message = 'Worker terhenti; pekerjaan dikembalikan ke antrean.'
+        $candidates = $this->db->query(
+            "SELECT id, router_id FROM sync_job_items
              WHERE status = 'running'
-               AND started_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL " . $staleMinutes . " MINUTE)"
-        );
-        $recover->execute();
+               AND started_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL " . $staleMinutes . " MINUTE)
+             ORDER BY started_at, id LIMIT 500"
+        )->fetchAll(PDO::FETCH_ASSOC);
+
+        $recovered = 0;
+        foreach ($candidates as $candidate) {
+            $routerId = (int) $candidate['router_id'];
+            if (!$this->acquireRouterLock($routerId)) {
+                continue;
+            }
+
+            try {
+                $recover = $this->db->prepare(
+                    "UPDATE sync_job_items
+                     SET status = 'queued', started_at = NULL,
+                         error_message = 'Worker terhenti; pekerjaan dikembalikan ke antrean.'
+                     WHERE id = :id AND router_id = :router
+                       AND status = 'running'
+                       AND started_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL " . $staleMinutes . " MINUTE)"
+                );
+                $recover->execute([
+                    'id' => (int) $candidate['id'],
+                    'router' => $routerId,
+                ]);
+                $recovered += $recover->rowCount();
+            } finally {
+                $this->releaseRouterLock($routerId);
+            }
+        }
 
         $this->db->exec(
             "UPDATE sync_jobs j
@@ -93,7 +117,8 @@ final class SyncCenterService
              WHERE j.status = 'running'
                AND NOT EXISTS (SELECT 1 FROM sync_job_items i WHERE i.sync_job_id = j.id AND i.status IN ('queued', 'running'))"
         );
-        return $recover->rowCount();
+
+        return $recovered;
     }
 
     public function listRecent(int $limit = 30): array
@@ -129,7 +154,8 @@ final class SyncCenterService
     }
 
     /**
-     * Claim and execute one queued router item. Safe for concurrent CLI workers.
+     * Claim and execute one queued router item. The per-router advisory lock
+     * prevents a stale recovery or another worker from overlapping its work.
      */
     public function processNext(): bool
     {
@@ -166,105 +192,136 @@ final class SyncCenterService
 
         $itemId = (int) $item['id'];
         $routerId = (int) $item['router_id'];
-        $summary = null;
-        $error = null;
-        try {
-            $connection = $this->connections->test($routerId);
-            if (!$connection['success']) {
-                throw new RuntimeException((string) ($connection['message'] ?? 'Koneksi router gagal.'));
-            }
-            $summary = $this->salesSync->syncRouter($routerId);
-            if ($summary['errors'] !== []) {
-                $firstError = $summary['errors'][0]['message'] ?? 'Sebagian voucher gagal direkonsiliasi.';
-                throw new RuntimeException('Sebagian data tidak tersinkron: ' . $firstError);
-            }
-        } catch (Throwable $exception) {
-            $error = mb_substr($exception->getMessage(), 0, 500);
-        }
-
-        $this->db->beginTransaction();
-        try {
-            if ($error === null && $summary !== null) {
-                $finish = $this->db->prepare(
-                    "UPDATE sync_job_items SET status = 'completed', observed_vouchers = :observed,
-                     new_sales = :created, existing_sales = :existing, finished_at = UTC_TIMESTAMP()
-                     WHERE id = :id"
-                );
-                $finish->execute([
-                    'observed' => $summary['observed'],
-                    'created' => $summary['created'],
-                    'existing' => $summary['already_recorded'],
-                    'id' => $itemId,
-                ]);
-                $state = $this->db->prepare(
-                    "INSERT INTO router_sync_states
-                        (router_id, last_attempted_at, last_success_at, last_error,
-                         last_observed_vouchers, last_new_sales, last_existing_sales)
-                     VALUES (:router, UTC_TIMESTAMP(), UTC_TIMESTAMP(), NULL, :observed, :created, :existing)
-                     ON DUPLICATE KEY UPDATE last_attempted_at = UTC_TIMESTAMP(),
-                         last_success_at = UTC_TIMESTAMP(), last_error = NULL,
-                         last_observed_vouchers = VALUES(last_observed_vouchers),
-                         last_new_sales = VALUES(last_new_sales),
-                         last_existing_sales = VALUES(last_existing_sales)"
-                );
-                $state->execute([
-                    'router' => $routerId,
-                    'observed' => $summary['observed'],
-                    'created' => $summary['created'],
-                    'existing' => $summary['already_recorded'],
-                ]);
-            } else {
-                $finish = $this->db->prepare(
-                    "UPDATE sync_job_items SET status = 'failed', error_message = :error,
-                     finished_at = UTC_TIMESTAMP() WHERE id = :id"
-                );
-                $finish->execute(['error' => $error ?? 'Sinkronisasi gagal.', 'id' => $itemId]);
-                $state = $this->db->prepare(
-                    "INSERT INTO router_sync_states (router_id, last_attempted_at, last_error)
-                     VALUES (:router, UTC_TIMESTAMP(), :error)
-                     ON DUPLICATE KEY UPDATE last_attempted_at = UTC_TIMESTAMP(), last_error = VALUES(last_error)"
-                );
-                $state->execute(['router' => $routerId, 'error' => $error ?? 'Sinkronisasi gagal.']);
-            }
-
-            $jobId = (int) $item['sync_job_id'];
-            $counts = $this->db->prepare(
-                "SELECT
-                    SUM(status IN ('completed', 'failed')) AS finished,
-                    SUM(status = 'failed') AS failed,
-                    SUM(status IN ('queued', 'running')) AS pending
-                 FROM sync_job_items WHERE sync_job_id = :job"
+        if (!$this->acquireRouterLock($routerId)) {
+            $requeue = $this->db->prepare(
+                "UPDATE sync_job_items
+                 SET status = 'queued', started_at = NULL,
+                     error_message = 'Router sedang diproses worker lain; pekerjaan menunggu antrean.'
+                 WHERE id = :id AND status = 'running'"
             );
-            $counts->execute(['job' => $jobId]);
-            $totals = $counts->fetch(PDO::FETCH_ASSOC);
-            if ((int) $totals['pending'] === 0) {
-                $jobStatus = (int) $totals['failed'] > 0 ? 'partial' : 'completed';
-                $finalize = $this->db->prepare(
-                    "UPDATE sync_jobs SET status = :status, completed_routers = :completed,
-                     failed_routers = :failed, finished_at = UTC_TIMESTAMP()
-                     WHERE id = :id"
-                );
-                $finalize->execute([
-                    'status' => $jobStatus,
-                    'completed' => (int) $totals['finished'] - (int) $totals['failed'],
-                    'failed' => (int) $totals['failed'],
-                    'id' => $jobId,
-                ]);
-            } else {
-                $progress = $this->db->prepare(
-                    "UPDATE sync_jobs SET completed_routers = (
-                        SELECT COUNT(*) FROM sync_job_items WHERE sync_job_id = :job AND status = 'completed'
-                     ), failed_routers = (
-                        SELECT COUNT(*) FROM sync_job_items WHERE sync_job_id = :job2 AND status = 'failed'
-                     ) WHERE id = :id"
-                );
-                $progress->execute(['job' => $jobId, 'job2' => $jobId, 'id' => $jobId]);
-            }
-            $this->db->commit();
-        } catch (Throwable $exception) {
-            if ($this->db->inTransaction()) $this->db->rollBack();
-            throw $exception;
+            $requeue->execute(['id' => $itemId]);
+            return true;
         }
+
+        try {
+            $summary = null;
+            $error = null;
+            try {
+                $connection = $this->connections->test($routerId);
+                if (!$connection['success']) {
+                    throw new RuntimeException((string) ($connection['message'] ?? 'Koneksi router gagal.'));
+                }
+                $summary = $this->salesSync->syncRouter($routerId);
+                if ($summary['errors'] !== []) {
+                    $firstError = $summary['errors'][0]['message'] ?? 'Sebagian voucher gagal direkonsiliasi.';
+                    throw new RuntimeException('Sebagian data tidak tersinkron: ' . $firstError);
+                }
+            } catch (Throwable $exception) {
+                $error = mb_substr($exception->getMessage(), 0, 500);
+            }
+
+            $this->db->beginTransaction();
+            try {
+                if ($error === null && $summary !== null) {
+                    $finish = $this->db->prepare(
+                        "UPDATE sync_job_items SET status = 'completed', observed_vouchers = :observed,
+                         new_sales = :created, existing_sales = :existing, finished_at = UTC_TIMESTAMP()
+                         WHERE id = :id AND status = 'running'"
+                    );
+                    $finish->execute([
+                        'observed' => $summary['observed'],
+                        'created' => $summary['created'],
+                        'existing' => $summary['already_recorded'],
+                        'id' => $itemId,
+                    ]);
+                    $state = $this->db->prepare(
+                        "INSERT INTO router_sync_states
+                            (router_id, last_attempted_at, last_success_at, last_error,
+                             last_observed_vouchers, last_new_sales, last_existing_sales)
+                         VALUES (:router, UTC_TIMESTAMP(), UTC_TIMESTAMP(), NULL, :observed, :created, :existing)
+                         ON DUPLICATE KEY UPDATE last_attempted_at = UTC_TIMESTAMP(),
+                             last_success_at = UTC_TIMESTAMP(), last_error = NULL,
+                             last_observed_vouchers = VALUES(last_observed_vouchers),
+                             last_new_sales = VALUES(last_new_sales),
+                             last_existing_sales = VALUES(last_existing_sales)"
+                    );
+                    $state->execute([
+                        'router' => $routerId,
+                        'observed' => $summary['observed'],
+                        'created' => $summary['created'],
+                        'existing' => $summary['already_recorded'],
+                    ]);
+                } else {
+                    $finish = $this->db->prepare(
+                        "UPDATE sync_job_items SET status = 'failed', error_message = :error,
+                         finished_at = UTC_TIMESTAMP() WHERE id = :id AND status = 'running'"
+                    );
+                    $finish->execute(['error' => $error ?? 'Sinkronisasi gagal.', 'id' => $itemId]);
+                    $state = $this->db->prepare(
+                        "INSERT INTO router_sync_states (router_id, last_attempted_at, last_error)
+                         VALUES (:router, UTC_TIMESTAMP(), :error)
+                         ON DUPLICATE KEY UPDATE last_attempted_at = UTC_TIMESTAMP(), last_error = VALUES(last_error)"
+                    );
+                    $state->execute(['router' => $routerId, 'error' => $error ?? 'Sinkronisasi gagal.']);
+                }
+
+                $jobId = (int) $item['sync_job_id'];
+                $counts = $this->db->prepare(
+                    "SELECT
+                        SUM(status IN ('completed', 'failed')) AS finished,
+                        SUM(status = 'failed') AS failed,
+                        SUM(status IN ('queued', 'running')) AS pending
+                     FROM sync_job_items WHERE sync_job_id = :job"
+                );
+                $counts->execute(['job' => $jobId]);
+                $totals = $counts->fetch(PDO::FETCH_ASSOC);
+                if ((int) $totals['pending'] === 0) {
+                    $jobStatus = (int) $totals['failed'] > 0 ? 'partial' : 'completed';
+                    $finalize = $this->db->prepare(
+                        "UPDATE sync_jobs SET status = :status, completed_routers = :completed,
+                         failed_routers = :failed, finished_at = UTC_TIMESTAMP()
+                         WHERE id = :id"
+                    );
+                    $finalize->execute([
+                        'status' => $jobStatus,
+                        'completed' => (int) $totals['finished'] - (int) $totals['failed'],
+                        'failed' => (int) $totals['failed'],
+                        'id' => $jobId,
+                    ]);
+                } else {
+                    $progress = $this->db->prepare(
+                        "UPDATE sync_jobs SET completed_routers = (
+                            SELECT COUNT(*) FROM sync_job_items WHERE sync_job_id = :job AND status = 'completed'
+                         ), failed_routers = (
+                            SELECT COUNT(*) FROM sync_job_items WHERE sync_job_id = :job2 AND status = 'failed'
+                         ) WHERE id = :id"
+                    );
+                    $progress->execute(['job' => $jobId, 'job2' => $jobId, 'id' => $jobId]);
+                }
+                $this->db->commit();
+            } catch (Throwable $exception) {
+                if ($this->db->inTransaction()) $this->db->rollBack();
+                throw $exception;
+            }
+        } finally {
+            $this->releaseRouterLock($routerId);
+        }
+
         return true;
     }
+
+    private function acquireRouterLock(int $routerId): bool
+    {
+        $statement = $this->db->prepare('SELECT GET_LOCK(:lock_name, 0)');
+        $statement->execute(['lock_name' => 'dm_sync_router_' . $routerId]);
+
+        return (int) $statement->fetchColumn() === 1;
+    }
+
+    private function releaseRouterLock(int $routerId): void
+    {
+        $statement = $this->db->prepare('SELECT RELEASE_LOCK(:lock_name)');
+        $statement->execute(['lock_name' => 'dm_sync_router_' . $routerId]);
+    }
+
 }
