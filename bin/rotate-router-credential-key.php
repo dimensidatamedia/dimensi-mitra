@@ -80,10 +80,10 @@ try {
         $mode = $apply ? 'APPLIED' : 'DRY RUN';
         fwrite(
             STDOUT,
-            sprintf("%s: %d legacy v1 credential(s) ready to migrate; %d v2 credential(s) ready to re-key; %d v2 credential(s) left unchanged.\\n", $mode, $legacyCount, $rekeyCount, $currentCount)
+            sprintf("%s: %d legacy v1 credential(s) ready to migrate; %d v2 credential(s) ready to re-key; %d v2 credential(s) left unchanged.\n", $mode, $legacyCount, $rekeyCount, $currentCount)
         );
         if (!$apply && ($legacyCount > 0 || $rekeyCount > 0)) {
-            fwrite(STDOUT, "Run with --apply to update all selected credentials in one transaction. If a previous key is configured, every v2 credential is re-encrypted with the current key.\\n");
+            fwrite(STDOUT, "Run with --apply to update all selected credentials in one transaction. If a previous key is configured, every v2 credential is re-encrypted with the current key.\n");
         }
     } catch (Throwable $exception) {
         if ($db->inTransaction()) {
