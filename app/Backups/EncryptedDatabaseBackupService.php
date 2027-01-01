@@ -232,10 +232,7 @@ final class EncryptedDatabaseBackupService
             $index = 0;
             $ended = false;
             while (true) {
-                $lengthBytes = fread($input, 4);
-                if ($lengthBytes === false || strlen($lengthBytes) !== 4) {
-                    throw new RuntimeException('Backup stream is incomplete or truncated.');
-                }
+                $lengthBytes = $this->readExact($input, 4, 'Backup stream is incomplete or truncated.');
                 $length = unpack('Nlength', $lengthBytes)['length'];
                 if ($length === 0) {
                     $ended = true;
