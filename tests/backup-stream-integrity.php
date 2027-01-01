@@ -27,4 +27,4 @@ $assert(str_contains($source, '$this->writeAll($output, $plain)'), 'decrypted SQ
 $assert(str_contains($source, 'if (!fflush($output))'), 'restored SQL output must flush successfully');
 $assert(str_contains($source, '$copied === false || !feof($input)'), 'restore import rejects incomplete SQL stream copies');
 
-fwrite(STDOUT, "Passed {$tests} encrypted backup stream integrity checks.\\n");
+fwrite(STDOUT, "Passed {$tests} encrypted backup stream integrity checks." . PHP_EOL);
