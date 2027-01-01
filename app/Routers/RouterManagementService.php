@@ -182,10 +182,22 @@ final class RouterManagementService
             throw new RuntimeException('Router aktif tidak ditemukan.');
         }
 
+        $address = (string) $router['vpn_address'];
+        $port = (int) $router['api_port'];
+        $tls = (bool) $router['api_tls'];
+        if (!$this->isValidRouterAddress($address)
+            || !in_array($port, [8728, 8729], true)
+            || ($tls && $port !== 8729)
+            || (!$tls && $port !== 8728)) {
+            throw new RuntimeException(
+                'Endpoint router tersimpan tidak aman. Perbarui ke IP privat/VPN dan port API internal 8728 atau 8729.'
+            );
+        }
+
         return [
-            'address' => $router['vpn_address'],
-            'port' => (int) $router['api_port'],
-            'tls' => (bool) $router['api_tls'],
+            'address' => $address,
+            'port' => $port,
+            'tls' => $tls,
             'username' => $router['api_username'],
             'password' => SecretCipher::decrypt($router['api_password_ciphertext']),
         ];
