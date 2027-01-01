@@ -17,16 +17,16 @@ final class LoginThrottle
 
     public function isBlocked(string $email, string $ip): bool
     {
-        [$emailHash, $ipHash] = $this->identifiers($email, $ip);
+        [$emailHash] = $this->identifiers($email, $ip);
+        // Apply the account limit across all source IPs. The existing composite
+        // index starts with email_hash, so this does not require a schema change.
         $statement = $this->db->prepare(
             "SELECT COUNT(*) FROM login_attempts
              WHERE email_hash = :email_hash
-               AND ip_hash = :ip_hash
                AND succeeded = 0
                AND attempted_at >= (UTC_TIMESTAMP() - INTERVAL :window MINUTE)"
         );
         $statement->bindValue(':email_hash', $emailHash);
-        $statement->bindValue(':ip_hash', $ipHash);
         $statement->bindValue(':window', $this->windowMinutes, PDO::PARAM_INT);
         $statement->execute();
 
