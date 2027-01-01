@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-use App\\Backups\\EncryptedDatabaseBackupService;
+use App\Backups\EncryptedDatabaseBackupService;
 
 $tests = 0;
 $assert = static function (bool $condition, string $message) use (&$tests): void {
