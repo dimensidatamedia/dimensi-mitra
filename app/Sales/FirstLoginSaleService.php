@@ -120,7 +120,7 @@ final class FirstLoginSaleService
 
             $hpp = (string) $voucher['hpp_price'];
             $sell = (string) $voucher['sell_price'];
-            $margin = number_format((float) $sell - (float) $hpp, 2, '.', '');
+            $margin = self::formatCents(self::toCents($sell) - self::toCents($hpp));
             $saleInsert = $this->db->prepare(
                 "INSERT INTO sales
                     (sale_event_id, voucher_id, router_id, owner_agent_id,
@@ -154,5 +154,24 @@ final class FirstLoginSaleService
             if ($this->db->inTransaction()) $this->db->rollBack();
             throw $exception;
         }
+    }
+
+    private static function toCents(string $amount): int
+    {
+        if (!preg_match('/^\\d{1,12}(?:\\.\\d{1,2})?$/D', $amount)) {
+            throw new RuntimeException('Nominal penjualan tidak valid.');
+        }
+
+        [$whole, $fraction] = array_pad(explode('.', $amount, 2), 2, '');
+        $whole = ltrim($whole, '0');
+        $whole = $whole === '' ? '0' : $whole;
+        return ((int) $whole * 100) + (int) str_pad($fraction, 2, '0');
+    }
+
+    private static function formatCents(int $cents): string
+    {
+        $sign = $cents < 0 ? '-' : '';
+        $absolute = abs($cents);
+        return $sign . intdiv($absolute, 100) . '.' . str_pad((string) ($absolute % 100), 2, '0', STR_PAD_LEFT);
     }
 }
