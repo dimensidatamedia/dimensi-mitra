@@ -151,7 +151,7 @@ final class PackageManagementService
                 throw new RuntimeException("Nilai {$label} tidak valid.");
             }
         }
-        if ((float) $sell < (float) $hpp) {
+        if (self::toCents((string) $sell) < self::toCents((string) $hpp)) {
             throw new RuntimeException('Harga jual tidak boleh lebih rendah dari HPP.');
         }
 
@@ -160,8 +160,25 @@ final class PackageManagementService
             'name' => $name,
             'validity_seconds' => $validity,
             'data_limit_bytes' => $dataLimit,
-            'hpp_price' => number_format((float) $hpp, 2, '.', ''),
-            'sell_price' => number_format((float) $sell, 2, '.', ''),
+            'hpp_price' => self::formatCents(self::toCents((string) $hpp)),
+            'sell_price' => self::formatCents(self::toCents((string) $sell)),
         ];
+    }
+
+    private static function toCents(string $amount): int
+    {
+        if (!preg_match('/^\\d{1,12}(?:\\.\\d{1,2})?$/D', $amount)) {
+            throw new RuntimeException('Nominal paket tidak valid.');
+        }
+
+        [$whole, $fraction] = array_pad(explode('.', $amount, 2), 2, '');
+        $whole = ltrim($whole, '0');
+        $whole = $whole === '' ? '0' : $whole;
+        return ((int) $whole * 100) + (int) str_pad($fraction, 2, '0');
+    }
+
+    private static function formatCents(int $cents): string
+    {
+        return intdiv($cents, 100) . '.' . str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
     }
 }

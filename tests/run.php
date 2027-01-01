@@ -31,6 +31,40 @@ try {
 }
 $assert($shortPasswordRejected, 'account creation rejects passwords shorter than 12 characters before database access');
 
+
+$saleMoneyClass = new ReflectionClass(\App\Sales\FirstLoginSaleService::class);
+$toSaleCents = $saleMoneyClass->getMethod('toCents');
+$toSaleCents->setAccessible(true);
+$formatSaleCents = $saleMoneyClass->getMethod('formatCents');
+$formatSaleCents->setAccessible(true);
+$assert($toSaleCents->invoke(null, '999999999999.99') === 99999999999999, 'sale money converts maximum DECIMAL amount to exact integer cents');
+$assert($formatSaleCents->invoke(null, 1) === '0.01', 'sale margin preserves one cent exactly');
+$assert($formatSaleCents->invoke(null, $toSaleCents->invoke(null, '999999999999.99') - $toSaleCents->invoke(null, '999999999999.98')) === '0.01', 'large sale values produce an exact one-cent margin');
+
+
+$packageClass = new ReflectionClass(\App\Packages\PackageManagementService::class);
+$packageValidator = $packageClass->getMethod('validate');
+$packageValidator->setAccessible(true);
+$packageService = $packageClass->newInstanceWithoutConstructor();
+$packageInput = [
+    'code' => 'PKG001',
+    'name' => 'Paket Test',
+    'validity_seconds' => 3600,
+    'data_limit_bytes' => 1000000,
+    'hpp_price' => '999999999999.99',
+    'sell_price' => '999999999999.99',
+];
+$packageOutput = $packageValidator->invoke($packageService, $packageInput);
+$assert($packageOutput['hpp_price'] === '999999999999.99', 'package price normalization preserves maximum DECIMAL cents');
+$underpricedPackageRejected = false;
+try {
+    $packageValidator->invoke($packageService, array_merge($packageInput, ['sell_price' => '999999999999.98']));
+} catch (RuntimeException) {
+    $underpricedPackageRejected = true;
+}
+$assert($underpricedPackageRejected, 'package validation rejects a one-cent underpriced value at DECIMAL maximum');
+$assert($packageValidator->invoke($packageService, array_merge($packageInput, ['hpp_price' => '0.99', 'sell_price' => '1.00']))['sell_price'] === '1.00', 'package price validation preserves ordinary cent values');
+
 $legacyChallenge = '0123456789abcdef0123456789abcdef';
 $expectedLegacyResponse = '00' . md5("\x00" . 'router-password' . hex2bin($legacyChallenge));
 $assert(
