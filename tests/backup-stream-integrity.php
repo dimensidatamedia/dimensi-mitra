@@ -22,7 +22,7 @@ $assert(str_contains($source, 'readExact($input, 12'), 'restore requires the com
 $assert(str_contains($source, 'readExact($input, 16'), 'restore requires the complete authentication tag');
 $assert(str_contains($source, 'readExact($input, $length'), 'restore requires the complete encrypted chunk body');
 $assert(str_contains($source, 'if (!$ended || $index === 0)'), 'restore rejects missing terminators and empty encrypted streams');
-$assert(str_contains($source, "openssl_decrypt($cipher"), 'every chunk is authenticated before SQL is written');
+$assert(str_contains($source, 'openssl_decrypt($cipher'), 'every chunk is authenticated before SQL is written');
 $assert(str_contains($source, '$this->writeAll($output, $plain)'), 'decrypted SQL writes are checked for short writes');
 $assert(str_contains($source, 'if (!fflush($output))'), 'restored SQL output must flush successfully');
 $assert(str_contains($source, '$copied === false || !feof($input)'), 'restore import rejects incomplete SQL stream copies');
