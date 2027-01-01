@@ -177,7 +177,7 @@ final class EncryptedDatabaseBackupService
         $output = fopen($path, 'xb');
         $error = fopen($stderrPath, 'wb');
         if (!$output || !$error) throw new RuntimeException('Cannot open backup output.');
-        fwrite($output, self::MAGIC . $salt);
+        $this->writeAll($output, self::MAGIC . $salt);
         $command = array_merge($this->command('mariadb-dump'), [
             '--single-transaction', '--routines', '--triggers', '--events', '--hex-blob',
             (string) $this->database['database'],
@@ -195,13 +195,13 @@ final class EncryptedDatabaseBackupService
                 $tag = '';
                 $cipher = openssl_encrypt($plain, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, pack('N', $index), 16);
                 if ($cipher === false) throw new RuntimeException('Cannot encrypt database dump chunk.');
-                fwrite($output, pack('N', strlen($cipher)) . $iv . $tag . $cipher);
+                $this->writeAll($output, pack('N', strlen($cipher)) . $iv . $tag . $cipher);
                 $index++;
             }
             fclose($pipes[1]);
             $exit = proc_close($process);
             if ($exit !== 0) throw new RuntimeException('mariadb-dump failed; verify client installation and database access.');
-            fwrite($output, pack('N', 0));
+            $this->writeAll($output, pack('N', 0));
         } catch (Throwable $exception) {
             if (isset($pipes[1]) && is_resource($pipes[1])) fclose($pipes[1]);
             proc_terminate($process);
@@ -217,38 +217,81 @@ final class EncryptedDatabaseBackupService
     {
         $input = fopen($backupPath, 'rb');
         $output = fopen($sqlPath, 'wb');
-        if (!$input || !$output) throw new RuntimeException('Cannot open backup for restore.');
+        if (!$input || !$output) {
+            if (is_resource($input)) fclose($input);
+            if (is_resource($output)) fclose($output);
+            throw new RuntimeException('Cannot open backup for restore.');
+        }
         try {
-            $header = fread($input, 21);
-            if (strlen($header) !== 21 || substr($header, 0, 5) !== self::MAGIC) {
+            $header = $this->readExact($input, 21, 'Truncated backup header.');
+            if (substr($header, 0, 5) !== self::MAGIC) {
                 throw new RuntimeException('Unsupported or damaged backup format.');
             }
             $salt = substr($header, 5, 16);
             $key = hash_hkdf('sha256', $this->encryptionSecret, 32, 'DIMENSI-MITRA-BACKUP-v1', $salt);
             $index = 0;
             $ended = false;
-            while (!feof($input)) {
-                $lengthBytes = fread($input, 4);
-                if ($lengthBytes === '' || $lengthBytes === false) break;
-                if (strlen($lengthBytes) !== 4) throw new RuntimeException('Truncated backup chunk header.');
+            while (true) {
+                $lengthBytes = $this->readExact($input, 4, 'Backup stream is incomplete or truncated.');
                 $length = unpack('Nlength', $lengthBytes)['length'];
-                if ($length === 0) { $ended = true; break; }
-                if ($length > self::CHUNK_SIZE + 32) throw new RuntimeException('Invalid backup chunk size.');
-                $iv = fread($input, 12);
-                $tag = fread($input, 16);
-                $cipher = fread($input, $length);
-                if (strlen($iv) !== 12 || strlen($tag) !== 16 || strlen($cipher) !== $length) {
-                    throw new RuntimeException('Truncated encrypted backup chunk.');
+                if ($length === 0) {
+                    $ended = true;
+                    if (fread($input, 1) !== '') {
+                        throw new RuntimeException('Backup contains unexpected data after its terminator.');
+                    }
+                    break;
                 }
+                if ($length > self::CHUNK_SIZE) {
+                    throw new RuntimeException('Invalid backup chunk size.');
+                }
+                $iv = $this->readExact($input, 12, 'Truncated backup chunk IV.');
+                $tag = $this->readExact($input, 16, 'Truncated backup chunk authentication tag.');
+                $cipher = $this->readExact($input, $length, 'Truncated encrypted backup chunk.');
                 $plain = openssl_decrypt($cipher, 'aes-256-gcm', $key, OPENSSL_RAW_DATA, $iv, $tag, pack('N', $index));
-                if ($plain === false) throw new RuntimeException('Backup authentication failed; wrong key or corrupted file.');
-                fwrite($output, $plain);
+                if ($plain === false) {
+                    throw new RuntimeException('Backup authentication failed; wrong key or corrupted file.');
+                }
+                $this->writeAll($output, $plain);
                 $index++;
             }
-            if (!$ended || $index === 0) throw new RuntimeException('Backup stream is incomplete.');
+            if (!$ended || $index === 0) {
+                throw new RuntimeException('Backup stream is incomplete.');
+            }
+            if (!fflush($output)) {
+                throw new RuntimeException('Cannot flush restored SQL data.');
+            }
         } finally {
             fclose($input);
             fclose($output);
+        }
+    }
+
+    private function readExact($stream, int $length, string $error): string
+    {
+        $data = '';
+        while (strlen($data) < $length && !feof($stream)) {
+            $chunk = fread($stream, $length - strlen($data));
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            $data .= $chunk;
+        }
+        if (strlen($data) !== $length) {
+            throw new RuntimeException($error);
+        }
+        return $data;
+    }
+
+    private function writeAll($stream, string $data): void
+    {
+        $offset = 0;
+        $length = strlen($data);
+        while ($offset < $length) {
+            $written = fwrite($stream, substr($data, $offset));
+            if ($written === false || $written === 0) {
+                throw new RuntimeException('Cannot write complete backup data.');
+            }
+            $offset += $written;
         }
     }
 
@@ -256,19 +299,47 @@ final class EncryptedDatabaseBackupService
     {
         $command = array_merge($this->command('mariadb'), [(string) $this->database['database']]);
         $errorPath = tempnam(sys_get_temp_dir(), 'dm-import-error-');
-        $error = $errorPath === false ? null : fopen($errorPath, 'wb');
+        if ($errorPath === false) {
+            throw new RuntimeException('Cannot create temporary database restore log.');
+        }
         $input = fopen($sqlPath, 'rb');
-        if (!$error || !$input) throw new RuntimeException('Cannot prepare database restore process.');
-        $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => $error], $pipes, null, $this->processEnvironment());
-        if (!is_resource($process)) throw new RuntimeException('Cannot start database restore client.');
-        fclose($pipes[1]);
-        stream_copy_to_stream($input, $pipes[0]);
-        fclose($pipes[0]);
-        fclose($input);
-        fclose($error);
-        $exit = proc_close($process);
-        $errorText = $errorPath ? (string) file_get_contents($errorPath) : '';
-        if ($errorPath) @unlink($errorPath);
-        if ($exit !== 0) throw new RuntimeException('Database restore failed: ' . mb_substr($errorText, 0, 300));
+        $error = fopen($errorPath, 'wb');
+        if (!$input || !$error) {
+            if (is_resource($input)) fclose($input);
+            if (is_resource($error)) fclose($error);
+            @unlink($errorPath);
+            throw new RuntimeException('Cannot prepare database restore process.');
+        }
+        $process = null;
+        try {
+            $process = proc_open($command, [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => $error], $pipes, null, $this->processEnvironment());
+            if (!is_resource($process)) {
+                throw new RuntimeException('Cannot start database restore client.');
+            }
+            fclose($pipes[1]);
+            $copied = stream_copy_to_stream($input, $pipes[0]);
+            if ($copied === false || !feof($input)) {
+                fclose($pipes[0]);
+                proc_terminate($process);
+                throw new RuntimeException('Could not stream the complete SQL backup to the database client.');
+            }
+            fclose($pipes[0]);
+            fclose($input);
+            fclose($error);
+            $exit = proc_close($process);
+            $process = null;
+            $errorText = (string) file_get_contents($errorPath);
+            if ($exit !== 0) {
+                throw new RuntimeException('Database restore failed: ' . mb_substr($errorText, 0, 300));
+            }
+        } finally {
+            if (is_resource($input)) fclose($input);
+            if (is_resource($error)) fclose($error);
+            if (is_resource($process)) {
+                proc_terminate($process);
+                proc_close($process);
+            }
+            @unlink($errorPath);
+        }
     }
 }
