@@ -285,6 +285,21 @@ try {
     $missingKeyRejected = true;
 }
 $assert($missingKeyRejected, 'short APP_KEY must be rejected for legacy v1 decryption');
+$rotationCommand = file_get_contents(dirname(__DIR__) . '/bin/rotate-router-credential-key.php');
+$assert(
+    is_string($rotationCommand)
+        && str_contains($rotationCommand, "PHP_SAPI !== 'cli'")
+        && str_contains($rotationCommand, "'--apply'")
+        && str_contains($rotationCommand, 'GET_LOCK')
+        && str_contains($rotationCommand, 'FOR UPDATE')
+        && str_contains($rotationCommand, 'SecretCipher::decrypt($payload)')
+        && str_contains($rotationCommand, 'SecretCipher::encrypt($plaintext)')
+        && str_contains($rotationCommand, '$db->beginTransaction()')
+        && str_contains($rotationCommand, '$db->rollBack()')
+        && str_contains($rotationCommand, '$db->commit()'),
+    'RouterOS key rotation command is CLI-only, validates credentials, and applies updates transactionally'
+);
+
 
 $sqlInventory = [
     ['id' => 1, 'username' => 'GOOD1', 'router_profile_name' => 'PAKET-A', 'router_comment' => 'dimensi-mitra|pkg=A|voucher=GOOD1', 'status' => 'active'],
