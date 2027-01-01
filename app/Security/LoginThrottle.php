@@ -45,6 +45,15 @@ final class LoginThrottle
             'ip_hash' => $ipHash,
             'succeeded' => $succeeded ? 1 : 0,
         ]);
+
+        // Old rows no longer contribute to the 15-minute throttle window.
+        // Prune in small batches so an attack cannot grow this operational table forever.
+        $this->db->exec(
+            "DELETE FROM login_attempts
+             WHERE attempted_at < (UTC_TIMESTAMP() - INTERVAL 24 HOUR)
+             ORDER BY attempted_at ASC
+             LIMIT 500"
+        );
     }
 
     private function identifiers(string $email, string $ip): array
