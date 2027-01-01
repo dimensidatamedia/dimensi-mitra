@@ -51,6 +51,15 @@ final class SessionManager
         $createdAt = $_SESSION[self::CREATED_AT_KEY] ?? null;
         $lastActivity = $_SESSION[self::LAST_ACTIVITY_KEY] ?? null;
 
+        // New anonymous sessions have no lifetime metadata yet; initialize them
+        // without discarding their CSRF token. Legacy authenticated sessions expire.
+        if ($createdAt === null && $lastActivity === null && !isset($_SESSION['auth_user'])) {
+            $_SESSION[self::CREATED_AT_KEY] = $now;
+            $_SESSION[self::LAST_ACTIVITY_KEY] = $now;
+
+            return true;
+        }
+
         if (self::isExpired($now, $createdAt, $lastActivity)) {
             self::destroy();
             session_id('');
