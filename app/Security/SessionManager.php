@@ -24,7 +24,7 @@ final class SessionManager
         self::configureIni('session.cookie_httponly', '1');
 
         if (session_name('DIMENSIMITRASESSID') === false) {
-            throw new \\RuntimeException('Session cookie name could not be configured.');
+            throw new \RuntimeException('Session cookie name could not be configured.');
         }
 
         if (!session_set_cookie_params([
@@ -35,18 +35,18 @@ final class SessionManager
             'httponly' => true,
             'samesite' => 'Lax',
         ])) {
-            throw new \\RuntimeException('Session cookie parameters could not be configured.');
+            throw new \RuntimeException('Session cookie parameters could not be configured.');
         }
 
         if (!session_start()) {
-            throw new \\RuntimeException('Session could not be started securely.');
+            throw new \RuntimeException('Session could not be started securely.');
         }
     }
 
     private static function configureIni(string $name, string $value): void
     {
         if (ini_set($name, $value) === false || ini_get($name) !== $value) {
-            throw new \\RuntimeException('Required session security setting could not be applied: ' . $name);
+            throw new \RuntimeException('Required session security setting could not be applied: ' . $name);
         }
     }
 
