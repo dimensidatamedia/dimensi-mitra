@@ -8,6 +8,10 @@ use PDO;
 
 final class AuthService
 {
+    // Argon2id dummy hash uses the same cost parameters as PasswordHasher.
+    // It prevents missing or inactive accounts from skipping password verification.
+    private const DUMMY_PASSWORD_HASH = '$argon2id$v=19$m=65536,t=4,p=1$TXdlZGFnWGQ0aHpZcTZ4ag$bcUfFKSBU8v3i5lkYGX8F1RoZmuBm8BIiW/aNq6MzBA';
+
     public function __construct(
         private readonly PDO $db,
         private readonly ?LoginThrottle $throttle = null,
@@ -38,9 +42,14 @@ final class AuthService
         $statement->execute(['email' => $email]);
         $user = $statement->fetch(PDO::FETCH_ASSOC);
 
-        $valid = is_array($user)
-            && $user['status'] === 'active'
-            && PasswordHasher::verify($password, (string) $user['password_hash']);
+        $activeUser = is_array($user) && ($user['status'] ?? null) === 'active';
+        $hashToVerify = $activeUser
+            ? (string) $user['password_hash']
+            : self::DUMMY_PASSWORD_HASH;
+        // Always perform one password hash verification, including for unknown,
+        // deleted, and inactive accounts, to reduce account-enumeration timing leaks.
+        $passwordValid = PasswordHasher::verify($password, $hashToVerify);
+        $valid = $activeUser && $passwordValid;
 
         $this->throttle?->record($email, $ip, $valid);
 
