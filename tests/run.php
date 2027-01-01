@@ -31,6 +31,16 @@ try {
 }
 $assert($shortPasswordRejected, 'account creation rejects passwords shorter than 12 characters before database access');
 
+
+$saleMoneyClass = new ReflectionClass(\\App\\Sales\\FirstLoginSaleService::class);
+$toSaleCents = $saleMoneyClass->getMethod('toCents');
+$toSaleCents->setAccessible(true);
+$formatSaleCents = $saleMoneyClass->getMethod('formatCents');
+$formatSaleCents->setAccessible(true);
+$assert($toSaleCents->invoke(null, '999999999999.99') === 99999999999999, 'sale money converts maximum DECIMAL amount to exact integer cents');
+$assert($formatSaleCents->invoke(null, 1) === '0.01', 'sale margin preserves one cent exactly');
+$assert($formatSaleCents->invoke(null, $toSaleCents->invoke(null, '999999999999.99') - $toSaleCents->invoke(null, '999999999999.98')) === '0.01', 'large sale values produce an exact one-cent margin');
+
 $legacyChallenge = '0123456789abcdef0123456789abcdef';
 $expectedLegacyResponse = '00' . md5("\x00" . 'router-password' . hex2bin($legacyChallenge));
 $assert(
