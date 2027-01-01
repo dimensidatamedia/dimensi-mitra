@@ -19,7 +19,7 @@ $assert = static function (bool $condition, string $message) use (&$tests): void
     }
 };
 
-$userServiceReflection = new ReflectionClass(UserManagementService::class);
+$userServiceReflection = new ReflectionClass(\\App\\Users\\UserManagementService::class);
 $userCreateMethod = $userServiceReflection->getMethod('createAccount');
 $userCreateMethod->setAccessible(true);
 $userService = $userServiceReflection->newInstanceWithoutConstructor();
