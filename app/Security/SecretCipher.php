@@ -9,6 +9,8 @@ use RuntimeException;
 final class SecretCipher
 {
     private const CIPHER = 'aes-256-gcm';
+    private const LEGACY_AAD = 'DIMENSI-MITRA-ROUTER-CREDENTIALS';
+    private const CURRENT_AAD = 'DIMENSI-MITRA-ROUTER-CREDENTIALS-v2';
 
     public static function encrypt(string $plaintext): string
     {
@@ -21,11 +23,11 @@ final class SecretCipher
         $ciphertext = openssl_encrypt(
             $plaintext,
             self::CIPHER,
-            self::key(),
+            self::currentKey(),
             OPENSSL_RAW_DATA,
             $iv,
             $tag,
-            'DIMENSI-MITRA-ROUTER-CREDENTIALS',
+            self::CURRENT_AAD,
             16
         );
 
@@ -33,12 +35,18 @@ final class SecretCipher
             throw new RuntimeException('Enkripsi kredensial router gagal.');
         }
 
-        return 'v1:' . base64_encode($iv . $tag . $ciphertext);
+        return 'v2:' . base64_encode($iv . $tag . $ciphertext);
     }
 
     public static function decrypt(string $payload): string
     {
-        if (!str_starts_with($payload, 'v1:')) {
+        if (str_starts_with($payload, 'v1:')) {
+            $key = self::legacyKey();
+            $aad = self::LEGACY_AAD;
+        } elseif (str_starts_with($payload, 'v2:')) {
+            $key = self::currentKey();
+            $aad = self::CURRENT_AAD;
+        } else {
             throw new RuntimeException('Format kredensial terenkripsi tidak dikenal.');
         }
 
@@ -47,17 +55,14 @@ final class SecretCipher
             throw new RuntimeException('Data kredensial terenkripsi rusak.');
         }
 
-        $iv = substr($raw, 0, 12);
-        $tag = substr($raw, 12, 16);
-        $ciphertext = substr($raw, 28);
         $plaintext = openssl_decrypt(
-            $ciphertext,
+            substr($raw, 28),
             self::CIPHER,
-            self::key(),
+            $key,
             OPENSSL_RAW_DATA,
-            $iv,
-            $tag,
-            'DIMENSI-MITRA-ROUTER-CREDENTIALS'
+            substr($raw, 0, 12),
+            substr($raw, 12, 16),
+            $aad
         );
 
         if ($plaintext === false) {
@@ -67,11 +72,23 @@ final class SecretCipher
         return $plaintext;
     }
 
-    private static function key(): string
+    private static function currentKey(): string
+    {
+        $configuredKey = (string) ($_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY'] ?? '');
+        if (strlen($configuredKey) < 32) {
+            throw new RuntimeException(
+                'ROUTER_CREDENTIAL_ENCRYPTION_KEY minimal 32 karakter diperlukan untuk enkripsi kredensial router.'
+            );
+        }
+
+        return hash_hmac('sha256', 'router-credential-encryption-v2', $configuredKey, true);
+    }
+
+    private static function legacyKey(): string
     {
         $appKey = (string) ($_ENV['APP_KEY'] ?? '');
         if (strlen($appKey) < 32) {
-            throw new RuntimeException('APP_KEY minimal 32 karakter diperlukan untuk enkripsi kredensial.');
+            throw new RuntimeException('APP_KEY minimal 32 karakter diperlukan untuk membaca kredensial router v1.');
         }
 
         return hash_hmac('sha256', 'router-credential-encryption-v1', $appKey, true);

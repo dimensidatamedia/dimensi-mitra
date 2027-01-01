@@ -208,12 +208,29 @@ $assert($invalidLengthRejected, 'negative RouterOS API word length is rejected')
 
 
 $_ENV['APP_KEY'] = str_repeat('test-key-', 8);
+$_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY'] = str_repeat('router-key-', 4);
 $secret = 'router-api-password-for-test';
-$encrypted = SecretCipher::encrypt($secret);
 
+$legacyKey = hash_hmac('sha256', 'router-credential-encryption-v1', $_ENV['APP_KEY'], true);
+$legacyIv = random_bytes(12);
+$legacyTag = '';
+$legacyCiphertext = openssl_encrypt(
+    $secret,
+    'aes-256-gcm',
+    $legacyKey,
+    OPENSSL_RAW_DATA,
+    $legacyIv,
+    $legacyTag,
+    'DIMENSI-MITRA-ROUTER-CREDENTIALS',
+    16
+);
+$legacyPayload = 'v1:' . base64_encode($legacyIv . $legacyTag . $legacyCiphertext);
+$assert(SecretCipher::decrypt($legacyPayload) === $secret, 'legacy v1 ciphertext remains readable with the original APP_KEY');
+
+$encrypted = SecretCipher::encrypt($secret);
 $assert($encrypted !== $secret, 'ciphertext must differ from plaintext');
-$assert(str_starts_with($encrypted, 'v1:'), 'ciphertext must include version marker');
-$assert(SecretCipher::decrypt($encrypted) === $secret, 'AES-GCM round trip');
+$assert(str_starts_with($encrypted, 'v2:'), 'new router ciphertext uses the dedicated v2 key version');
+$assert(SecretCipher::decrypt($encrypted) === $secret, 'dedicated-key AES-GCM round trip');
 
 $tampered = substr($encrypted, 0, -2) . 'AA';
 $rejected = false;
@@ -222,7 +239,30 @@ try {
 } catch (RuntimeException) {
     $rejected = true;
 }
-$assert($rejected, 'tampered ciphertext must be rejected');
+$assert($rejected, 'tampered router ciphertext must be rejected');
+
+$originalAppKey = $_ENV['APP_KEY'];
+$_ENV['APP_KEY'] = str_repeat('rotated-app-key-', 4);
+$assert(SecretCipher::decrypt($encrypted) === $secret, 'v2 router credentials remain readable after APP_KEY rotation');
+$legacyRejectedAfterRotation = false;
+try {
+    SecretCipher::decrypt($legacyPayload);
+} catch (RuntimeException) {
+    $legacyRejectedAfterRotation = true;
+}
+$assert($legacyRejectedAfterRotation, 'legacy v1 credentials require the original APP_KEY until re-encrypted');
+$_ENV['APP_KEY'] = $originalAppKey;
+
+$originalRouterKey = $_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY'];
+$_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY'] = '';
+$missingRouterKeyRejected = false;
+try {
+    SecretCipher::encrypt('secret');
+} catch (RuntimeException) {
+    $missingRouterKeyRejected = true;
+}
+$assert($missingRouterKeyRejected, 'missing dedicated RouterOS key fails closed for new encryption');
+$_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY'] = $originalRouterKey;
 
 $voucherPassword = 'VOUCHER-SECRET-1234';
 $voucherCiphertext = VoucherSecretCipher::encrypt($voucherPassword);
@@ -240,11 +280,26 @@ $assert($voucherRejected, 'tampered voucher ciphertext must be rejected');
 $_ENV['APP_KEY'] = 'short';
 $missingKeyRejected = false;
 try {
-    SecretCipher::encrypt('secret');
+    SecretCipher::decrypt($legacyPayload);
 } catch (RuntimeException) {
     $missingKeyRejected = true;
 }
-$assert($missingKeyRejected, 'short APP_KEY must be rejected');
+$assert($missingKeyRejected, 'short APP_KEY must be rejected for legacy v1 decryption');
+$rotationCommand = file_get_contents(dirname(__DIR__) . '/bin/rotate-router-credential-key.php');
+$assert(
+    is_string($rotationCommand)
+        && str_contains($rotationCommand, "PHP_SAPI !== 'cli'")
+        && str_contains($rotationCommand, "'--apply'")
+        && str_contains($rotationCommand, 'GET_LOCK')
+        && str_contains($rotationCommand, 'FOR UPDATE')
+        && str_contains($rotationCommand, 'SecretCipher::decrypt($payload)')
+        && str_contains($rotationCommand, 'SecretCipher::encrypt($plaintext)')
+        && str_contains($rotationCommand, '$db->beginTransaction()')
+        && str_contains($rotationCommand, '$db->rollBack()')
+        && str_contains($rotationCommand, '$db->commit()'),
+    'RouterOS key rotation command is CLI-only, validates credentials, and applies updates transactionally'
+);
+
 
 $sqlInventory = [
     ['id' => 1, 'username' => 'GOOD1', 'router_profile_name' => 'PAKET-A', 'router_comment' => 'dimensi-mitra|pkg=A|voucher=GOOD1', 'status' => 'active'],

@@ -61,3 +61,17 @@ For API-SSL, set `ROUTER_API_CA_FILE` to a trusted CA bundle and `ROUTER_API_TLS
 Create a dedicated least-privilege RouterOS account with only the `api` and `read` policies needed for these reads. Do not use a full-administrator account. Do not test intentionally invalid passwords on a live router because login protection may lock out the test account. A separate denied-command test is not included because the runner deliberately issues no write or privileged commands.
 
 The runner does not test VPN tunnel establishment, firewall reachability independently of API connectivity, certificate failure cases, or all historical RouterOS patch releases. Run one test per target v6/v7 device and retain the JSON output as the integration sign-off record. Do not run it against production routers without a separately approved maintenance/test window.
+
+
+## Router credential encryption key
+
+Router API credentials use a dedicated `ROUTER_CREDENTIAL_ENCRYPTION_KEY` (at least 32 characters), separate from `APP_KEY` and `BACKUP_ENCRYPTION_KEY`. Generate it with `openssl rand -base64 48`, store it in the protected server environment and an approved independent secret store, and never commit the real value.
+
+New credentials are written as authenticated AES-256-GCM `v2` ciphertext using the dedicated key. Existing `v1` credentials remain readable with the original `APP_KEY` until they are re-encrypted. Before rotating `APP_KEY`, configure the dedicated key and run the rotation command from the application root:
+
+```sh
+php bin/rotate-router-credential-key.php --dry-run
+php bin/rotate-router-credential-key.php --apply
+```
+
+The command validates every router credential and performs updates in one database transaction under an advisory lock. Keep the original `APP_KEY` until the command completes successfully and verify router connectivity afterward. The command does not rotate voucher secrets: `VoucherSecretCipher` still derives its key from `APP_KEY`, so rotating `APP_KEY` can still affect existing encrypted voucher passwords. Keep the original key until those credentials have their own migration plan. Back up the database and both keys before any key rotation.
