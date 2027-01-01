@@ -32,7 +32,7 @@ try {
 $assert($shortPasswordRejected, 'account creation rejects passwords shorter than 12 characters before database access');
 
 
-$saleMoneyClass = new ReflectionClass(\\App\\Sales\\FirstLoginSaleService::class);
+$saleMoneyClass = new ReflectionClass(\App\Sales\FirstLoginSaleService::class);
 $toSaleCents = $saleMoneyClass->getMethod('toCents');
 $toSaleCents->setAccessible(true);
 $formatSaleCents = $saleMoneyClass->getMethod('formatCents');
