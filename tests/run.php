@@ -344,8 +344,8 @@ $assert($sessionExpiry->invoke(null, $now, $now - 100, $now - 101) === true, 'in
 $sessionSource = file_get_contents(dirname(__DIR__) . '/app/Security/SessionManager.php');
 $assert(
     is_string($sessionSource)
-        && str_contains($sessionSource, "ini_set('session.use_strict_mode', '1')")
-        && str_contains($sessionSource, "ini_set('session.use_trans_sid', '0')")
+        && str_contains($sessionSource, "self::configureIni('session.use_strict_mode', '1')")
+        && str_contains($sessionSource, "self::configureIni('session.use_trans_sid', '0')")
         && str_contains($sessionSource, "'httponly' => true")
         && str_contains($sessionSource, "'samesite' => 'Lax'")
         && str_contains($sessionSource, 'auth_user')
