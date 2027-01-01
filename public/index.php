@@ -67,7 +67,7 @@ try {
         if ($activeSession->fetchColumn() === false) {
             SessionManager::destroy();
             SessionManager::start($secureCookie);
-    SessionManager::enforceLifetime($secureCookie);
+            SessionManager::enforceLifetime($secureCookie);
         }
     }
     $audit = new AuditLogger($db);
