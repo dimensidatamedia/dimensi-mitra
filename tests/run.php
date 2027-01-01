@@ -139,6 +139,13 @@ $assert(!$acceptedPort(array_merge($validRouterInput, ['port' => '9999'])), 'uns
 $assert(!$acceptedPort(array_merge($validRouterInput, ['tls' => '1', 'port' => '8728'])), 'plain API port cannot be used with TLS');
 $assert(!$acceptedPort(array_merge($validRouterInput, ['tls' => '0', 'port' => '8729'])), 'TLS API port cannot be used without TLS');
 $assert(!$acceptedPort(array_merge($validRouterInput, ['address' => 'remote.dimensi.net'])), 'public endpoint cannot be used for router credentials');
+$routerServiceSource = file_get_contents(dirname(__DIR__) . '/app/Routers/RouterManagementService.php');
+$assert(
+    is_string($routerServiceSource)
+        && str_contains($routerServiceSource, 'Endpoint router tersimpan tidak aman.')
+        && preg_match('/public function connectionCredentials\\([\\s\\S]*?isValidRouterAddress\\(\\$address\\)/', $routerServiceSource) === 1,
+    'legacy stored public router endpoints are rejected before credentials are decrypted'
+);
 
 $monitoringMethod = new ReflectionMethod(RouterOsApiClient::class, 'readMonitoringSnapshot');
 $assert($monitoringMethod->isPublic(), 'read-only RouterOS monitoring snapshot is exposed');
