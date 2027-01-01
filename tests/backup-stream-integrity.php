@@ -49,10 +49,6 @@ $expectFailure(
 $assert((fileperms($sharedDirectory) & 0777) === 0755, 'existing directory permissions are never changed');
 $ensureDirectory->invoke($permissionService($privateDirectory));
 $assert((fileperms($privateDirectory) & 0777) === 0700, 'existing private backup directory remains unchanged');
-@rmdir($sharedDirectory);
-@rmdir($privateDirectory);
-@rmdir($temporaryRoot);
-
 // Backup artifacts must be mode 0600 before the operation can report success.
 $permissionFile = $temporaryRoot . DIRECTORY_SEPARATOR . 'artifact.dmbak';
 file_put_contents($permissionFile, 'encrypted-test-data');
@@ -62,6 +58,9 @@ $securePrivateFile->invoke($permissionService($privateDirectory), $permissionFil
 clearstatcache(true, $permissionFile);
 $assert((fileperms($permissionFile) & 0777) === 0600, 'backup artifact permissions are enforced as 0600');
 @unlink($permissionFile);
+@rmdir($sharedDirectory);
+@rmdir($privateDirectory);
+@rmdir($temporaryRoot);
 
 $serviceClass = new ReflectionClass(EncryptedDatabaseBackupService::class);
 $service = $serviceClass->newInstanceWithoutConstructor();
