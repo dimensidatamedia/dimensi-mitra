@@ -6,11 +6,22 @@ namespace App\Security;
 
 final class SessionManager
 {
+    private const IDLE_TIMEOUT_SECONDS = 1800;
+    private const ABSOLUTE_TIMEOUT_SECONDS = 43200;
+    private const CREATED_AT_KEY = '_session_created_at';
+    private const LAST_ACTIVITY_KEY = '_session_last_activity';
+
     public static function start(bool $secureCookie): void
     {
         if (session_status() === PHP_SESSION_ACTIVE) {
             return;
         }
+
+        ini_set('session.use_strict_mode', '1');
+        ini_set('session.use_only_cookies', '1');
+        ini_set('session.use_trans_sid', '0');
+        ini_set('session.use_cookies', '1');
+        ini_set('session.cookie_httponly', '1');
 
         session_name('DIMENSIMITRASESSID');
         session_set_cookie_params([
@@ -22,11 +33,37 @@ final class SessionManager
             'samesite' => 'Lax',
         ]);
 
-        ini_set('session.use_strict_mode', '1');
-        ini_set('session.use_only_cookies', '1');
-        ini_set('session.cookie_httponly', '1');
-
         session_start();
+    }
+
+    /**
+     * Enforce both inactivity and absolute session lifetimes.
+     *
+     * Returns false when the previous session was expired and replaced.
+     */
+    public static function enforceLifetime(bool $secureCookie): bool
+    {
+        if (session_status() !== PHP_SESSION_ACTIVE) {
+            throw new \LogicException('An active session is required.');
+        }
+
+        $now = time();
+        $createdAt = $_SESSION[self::CREATED_AT_KEY] ?? null;
+        $lastActivity = $_SESSION[self::LAST_ACTIVITY_KEY] ?? null;
+
+        if (self::isExpired($now, $createdAt, $lastActivity)) {
+            self::destroy();
+            session_id('');
+            self::start($secureCookie);
+            $_SESSION[self::CREATED_AT_KEY] = $now;
+            $_SESSION[self::LAST_ACTIVITY_KEY] = $now;
+
+            return false;
+        }
+
+        $_SESSION[self::LAST_ACTIVITY_KEY] = $now;
+
+        return true;
     }
 
     public static function regenerateAfterAuthentication(): void
@@ -35,7 +72,13 @@ final class SessionManager
             throw new \LogicException('An active session is required.');
         }
 
-        session_regenerate_id(true);
+        if (!session_regenerate_id(true)) {
+            throw new \RuntimeException('Session ID regeneration failed.');
+        }
+
+        $now = time();
+        $_SESSION[self::CREATED_AT_KEY] = $now;
+        $_SESSION[self::LAST_ACTIVITY_KEY] = $now;
         CsrfToken::rotate();
     }
 
@@ -60,5 +103,19 @@ final class SessionManager
         }
 
         session_destroy();
+    }
+
+    private static function isExpired(int $now, mixed $createdAt, mixed $lastActivity): bool
+    {
+        if (!is_int($createdAt) || !is_int($lastActivity)) {
+            return true;
+        }
+
+        if ($createdAt > $now || $lastActivity > $now || $lastActivity < $createdAt) {
+            return true;
+        }
+
+        return ($now - $createdAt) >= self::ABSOLUTE_TIMEOUT_SECONDS
+            || ($now - $lastActivity) >= self::IDLE_TIMEOUT_SECONDS;
     }
 }
