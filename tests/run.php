@@ -323,7 +323,7 @@ $assert(
         && str_contains($authSource, '$valid = $activeUser && $passwordValid;'),
     'login performs password verification with a dummy Argon2id hash for missing or inactive accounts'
 );
-$authClass = new ReflectionClass(\\App\\Security\\AuthService::class);
+$authClass = new ReflectionClass(\App\Security\AuthService::class);
 $dummyHash = $authClass->getReflectionConstant('DUMMY_PASSWORD_HASH')->getValue();
 $assert(
     password_get_info($dummyHash)['algoName'] === 'argon2id',
