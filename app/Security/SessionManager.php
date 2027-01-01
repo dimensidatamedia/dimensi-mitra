@@ -17,23 +17,37 @@ final class SessionManager
             return;
         }
 
-        ini_set('session.use_strict_mode', '1');
-        ini_set('session.use_only_cookies', '1');
-        ini_set('session.use_trans_sid', '0');
-        ini_set('session.use_cookies', '1');
-        ini_set('session.cookie_httponly', '1');
+        self::configureIni('session.use_strict_mode', '1');
+        self::configureIni('session.use_only_cookies', '1');
+        self::configureIni('session.use_trans_sid', '0');
+        self::configureIni('session.use_cookies', '1');
+        self::configureIni('session.cookie_httponly', '1');
 
-        session_name('DIMENSIMITRASESSID');
-        session_set_cookie_params([
+        if (session_name('DIMENSIMITRASESSID') === false) {
+            throw new \\RuntimeException('Session cookie name could not be configured.');
+        }
+
+        if (!session_set_cookie_params([
             'lifetime' => 0,
             'path' => '/',
             'domain' => '',
             'secure' => $secureCookie,
             'httponly' => true,
             'samesite' => 'Lax',
-        ]);
+        ])) {
+            throw new \\RuntimeException('Session cookie parameters could not be configured.');
+        }
 
-        session_start();
+        if (!session_start()) {
+            throw new \\RuntimeException('Session could not be started securely.');
+        }
+    }
+
+    private static function configureIni(string $name, string $value): void
+    {
+        if (ini_set($name, $value) === false || ini_get($name) !== $value) {
+            throw new \\RuntimeException('Required session security setting could not be applied: ' . $name);
+        }
     }
 
     /**
