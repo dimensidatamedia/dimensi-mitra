@@ -27,8 +27,8 @@ final class EncryptedDatabaseBackupService
         }
         $root = realpath(dirname(__DIR__, 2));
         $target = $this->directory;
-        if ($target === '' || !str_starts_with($target, DIRECTORY_SEPARATOR)) {
-            throw new RuntimeException('BACKUP_DIR must be an absolute path outside the web root.');
+        if ($target === '' || !str_starts_with($target, DIRECTORY_SEPARATOR) || rtrim($target, DIRECTORY_SEPARATOR) === '') {
+            throw new RuntimeException('BACKUP_DIR must be a dedicated absolute directory outside the web root.');
         }
         $public = $root === false ? false : realpath($root . '/public');
         $candidate = $target;
@@ -134,10 +134,24 @@ final class EncryptedDatabaseBackupService
 
     private function ensureDirectory(): void
     {
-        if (!is_dir($this->directory) && !mkdir($this->directory, 0700, true) && !is_dir($this->directory)) {
+        if (is_link($this->directory)) {
+            throw new RuntimeException('Backup directory must not be a symbolic link.');
+        }
+
+        if (is_dir($this->directory)) {
+            $permissions = fileperms($this->directory);
+            if ($permissions === false || ($permissions & 0077) !== 0) {
+                throw new RuntimeException('Existing backup directory must already have private permissions (no group or other access).');
+            }
+            return;
+        }
+
+        if (file_exists($this->directory) || !mkdir($this->directory, 0700, true)) {
             throw new RuntimeException('Cannot create backup directory.');
         }
-        @chmod($this->directory, 0700);
+        if (!chmod($this->directory, 0700)) {
+            throw new RuntimeException('Cannot secure backup directory permissions.');
+        }
     }
 
     private function processEnvironment(): array
