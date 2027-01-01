@@ -330,4 +330,35 @@ $assert(
     'login timing fallback uses an Argon2id dummy hash'
 );
 
+
+$sessionManagerClass = new ReflectionClass(\\App\\Security\\SessionManager::class);
+$sessionExpiry = $sessionManagerClass->getMethod('isExpired');
+$sessionExpiry->setAccessible(true);
+$now = 1_800_000_000;
+$assert($sessionExpiry->invoke(null, $now, $now - 3600, $now - 1799) === false, 'session remains valid just before the 30-minute idle limit');
+$assert($sessionExpiry->invoke(null, $now, $now - 3600, $now - 1800) === true, 'session expires at the 30-minute idle limit');
+$assert($sessionExpiry->invoke(null, $now, $now - 43200, $now - 10) === true, 'session expires at the 12-hour absolute limit despite recent activity');
+$assert($sessionExpiry->invoke(null, $now, null, null) === true, 'sessions without lifetime metadata are rejected');
+$assert($sessionExpiry->invoke(null, $now, $now + 1, $now + 1) === true, 'future-dated session lifetime metadata is rejected');
+$assert($sessionExpiry->invoke(null, $now, $now - 100, $now - 101) === true, 'inconsistent session activity timestamps are rejected');
+$sessionSource = file_get_contents(dirname(__DIR__) . '/app/Security/SessionManager.php');
+$assert(
+    is_string($sessionSource)
+        && str_contains($sessionSource, "ini_set('session.use_strict_mode', '1')")
+        && str_contains($sessionSource, "ini_set('session.use_trans_sid', '0')")
+        && str_contains($sessionSource, "'httponly' => true")
+        && str_contains($sessionSource, "'samesite' => 'Lax'"),
+    'session cookies use strict mode, cookie-only transport, HttpOnly, and SameSite=Lax'
+);
+$assert(
+    substr_count($frontController, 'SessionManager::enforceLifetime($secureCookie);') === 2,
+    'session lifetime is enforced on initial and replacement sessions'
+);
+$assert(
+    str_contains($sessionSource, 'session_regenerate_id(true)')
+        && str_contains($sessionSource, 'CREATED_AT_KEY')
+        && str_contains($sessionSource, 'LAST_ACTIVITY_KEY'),
+    'authentication regenerates the session ID and resets lifetime metadata'
+);
+
 fwrite(STDOUT, "Passed {$tests} security, billing, and access-control checks.\n");
