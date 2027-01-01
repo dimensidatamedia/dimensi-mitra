@@ -57,6 +57,11 @@ if ($permissionFile === false) {
 }
 file_put_contents($permissionFile, 'encrypted-test-data');
 chmod($permissionFile, 0644);
+$source = file_get_contents(dirname(__DIR__) . '/app/Backups/EncryptedDatabaseBackupService.php');
+$assert(
+    is_string($source) && preg_match('/\\$this->securePrivateFile\\(\\$sqlPath\\);/', $source) === 1,
+    'restore secures the decrypted SQL temporary file before writing'
+);
 $securePrivateFile = (new ReflectionClass(EncryptedDatabaseBackupService::class))->getMethod('securePrivateFile');
 $securePrivateFile->invoke($permissionService($privateDirectory), $permissionFile);
 clearstatcache(true, $permissionFile);
