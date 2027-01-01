@@ -41,11 +41,15 @@ final class SecretCipher
     public static function decrypt(string $payload): string
     {
         if (str_starts_with($payload, 'v1:')) {
-            $key = self::legacyKey();
+            $keys = [self::legacyKey()];
             $aad = self::LEGACY_AAD;
         } elseif (str_starts_with($payload, 'v2:')) {
-            $key = self::currentKey();
             $aad = self::CURRENT_AAD;
+            $keys = [self::currentKey()];
+            $previousKey = self::previousKey();
+            if ($previousKey !== null) {
+                $keys[] = $previousKey;
+            }
         } else {
             throw new RuntimeException('Format kredensial terenkripsi tidak dikenal.');
         }
@@ -55,21 +59,22 @@ final class SecretCipher
             throw new RuntimeException('Data kredensial terenkripsi rusak.');
         }
 
-        $plaintext = openssl_decrypt(
-            substr($raw, 28),
-            self::CIPHER,
-            $key,
-            OPENSSL_RAW_DATA,
-            substr($raw, 0, 12),
-            substr($raw, 12, 16),
-            $aad
-        );
-
-        if ($plaintext === false) {
-            throw new RuntimeException('Kredensial router tidak dapat diverifikasi.');
+        foreach ($keys as $key) {
+            $plaintext = openssl_decrypt(
+                substr($raw, 28),
+                self::CIPHER,
+                $key,
+                OPENSSL_RAW_DATA,
+                substr($raw, 0, 12),
+                substr($raw, 12, 16),
+                $aad
+            );
+            if ($plaintext !== false) {
+                return $plaintext;
+            }
         }
 
-        return $plaintext;
+        throw new RuntimeException('Kredensial router tidak dapat diverifikasi.');
     }
 
     private static function currentKey(): string
@@ -79,6 +84,19 @@ final class SecretCipher
             throw new RuntimeException(
                 'ROUTER_CREDENTIAL_ENCRYPTION_KEY minimal 32 karakter diperlukan untuk enkripsi kredensial router.'
             );
+        }
+
+        return hash_hmac('sha256', 'router-credential-encryption-v2', $configuredKey, true);
+    }
+
+    private static function previousKey(): ?string
+    {
+        $configuredKey = (string) ($_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY_PREVIOUS'] ?? '');
+        if ($configuredKey === '') {
+            return null;
+        }
+        if (strlen($configuredKey) < 32) {
+            throw new RuntimeException('ROUTER_CREDENTIAL_ENCRYPTION_KEY_PREVIOUS minimal 32 karakter diperlukan.');
         }
 
         return hash_hmac('sha256', 'router-credential-encryption-v2', $configuredKey, true);

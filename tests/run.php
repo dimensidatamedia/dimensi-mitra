@@ -254,6 +254,23 @@ $assert($legacyRejectedAfterRotation, 'legacy v1 credentials require the origina
 $_ENV['APP_KEY'] = $originalAppKey;
 
 $originalRouterKey = $_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY'];
+$_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY_PREVIOUS'] = $originalRouterKey;
+$_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY'] = str_repeat('new-router-key-', 4);
+$assert(SecretCipher::decrypt($encrypted) === $secret, 'previous dedicated key can decrypt v2 credentials during rotation');
+$rotatedCiphertext = SecretCipher::encrypt($secret);
+$assert(SecretCipher::decrypt($rotatedCiphertext) === $secret, 'new credentials use the replacement dedicated key');
+unset($_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY_PREVIOUS']);
+$oldKeyRejectedAfterRotation = false;
+try {
+    SecretCipher::decrypt($encrypted);
+} catch (RuntimeException) {
+    $oldKeyRejectedAfterRotation = true;
+}
+$assert($oldKeyRejectedAfterRotation, 'old v2 ciphertext requires the previous key until migration completes');
+$assert(SecretCipher::decrypt($rotatedCiphertext) === $secret, 're-keyed v2 credentials work after previous key removal');
+$_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY'] = $originalRouterKey;
+
+
 $_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY'] = '';
 $missingRouterKeyRejected = false;
 try {
@@ -294,6 +311,8 @@ $assert(
         && str_contains($rotationCommand, 'FOR UPDATE')
         && str_contains($rotationCommand, 'SecretCipher::decrypt($payload)')
         && str_contains($rotationCommand, 'SecretCipher::encrypt($plaintext)')
+        && str_contains($rotationCommand, 'ROUTER_CREDENTIAL_ENCRYPTION_KEY_PREVIOUS')
+        && str_contains($rotationCommand, '$rekeyCount++')
         && str_contains($rotationCommand, '$db->beginTransaction()')
         && str_contains($rotationCommand, '$db->rollBack()')
         && str_contains($rotationCommand, '$db->commit()'),
