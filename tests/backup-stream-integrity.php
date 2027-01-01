@@ -50,7 +50,11 @@ $assert((fileperms($sharedDirectory) & 0777) === 0755, 'existing directory permi
 $ensureDirectory->invoke($permissionService($privateDirectory));
 $assert((fileperms($privateDirectory) & 0777) === 0700, 'existing private backup directory remains unchanged');
 // Backup artifacts must be mode 0600 before the operation can report success.
-$permissionFile = $temporaryRoot . DIRECTORY_SEPARATOR . 'artifact.dmbak';
+// Use an independent temp file so this check does not depend on the directory-test fixture.
+$permissionFile = tempnam(sys_get_temp_dir(), 'dm-backup-artifact-');
+if ($permissionFile === false) {
+    throw new RuntimeException('Cannot create backup artifact permission test file.');
+}
 file_put_contents($permissionFile, 'encrypted-test-data');
 chmod($permissionFile, 0644);
 $securePrivateFile = (new ReflectionClass(EncryptedDatabaseBackupService::class))->getMethod('securePrivateFile');
