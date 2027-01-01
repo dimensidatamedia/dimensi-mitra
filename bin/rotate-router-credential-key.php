@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Core\Database;
 use App\Security\SecretCipher;
-use Throwable;
 
 if (PHP_SAPI !== 'cli') {
     fwrite(STDERR, "This command can only run in CLI.\n");
