@@ -347,8 +347,9 @@ $assert(
         && str_contains($sessionSource, "ini_set('session.use_strict_mode', '1')")
         && str_contains($sessionSource, "ini_set('session.use_trans_sid', '0')")
         && str_contains($sessionSource, "'httponly' => true")
-        && str_contains($sessionSource, "'samesite' => 'Lax'"),
-    'session cookies use strict mode, cookie-only transport, HttpOnly, and SameSite=Lax'
+        && str_contains($sessionSource, "'samesite' => 'Lax'")
+        && str_contains($sessionSource, "!isset($_SESSION['auth_user'])"),
+    'session cookies use strict mode, cookie-only transport, HttpOnly, and SameSite=Lax, while preserving new anonymous CSRF sessions'
 );
 $assert(
     substr_count($frontController, 'SessionManager::enforceLifetime($secureCookie);') === 2,
