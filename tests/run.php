@@ -42,7 +42,7 @@ $assert($formatSaleCents->invoke(null, 1) === '0.01', 'sale margin preserves one
 $assert($formatSaleCents->invoke(null, $toSaleCents->invoke(null, '999999999999.99') - $toSaleCents->invoke(null, '999999999999.98')) === '0.01', 'large sale values produce an exact one-cent margin');
 
 
-$packageClass = new ReflectionClass(\\App\\Packages\\PackageManagementService::class);
+$packageClass = new ReflectionClass(\App\Packages\PackageManagementService::class);
 $packageValidator = $packageClass->getMethod('validate');
 $packageValidator->setAccessible(true);
 $packageService = $packageClass->newInstanceWithoutConstructor();
