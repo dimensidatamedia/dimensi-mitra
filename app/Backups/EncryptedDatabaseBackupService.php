@@ -140,6 +140,7 @@ final class EncryptedDatabaseBackupService
         if (!chmod($path, 0600)) {
             throw new RuntimeException('Cannot secure backup file permissions.');
         }
+        clearstatcache(true, $path);
         $permissions = fileperms($path);
         if ($permissions === false || ($permissions & 0777) !== 0600) {
             throw new RuntimeException('Backup file permissions are not securely restricted.');
