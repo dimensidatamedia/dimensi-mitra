@@ -23,6 +23,36 @@ $expectFailure = static function (callable $operation, string $message) use ($as
     $assert(false, $message);
 };
 
+// Existing directories must already be private; the service must never chmod a pre-existing path.
+$temporaryRoot = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dm-backup-permissions-' . bin2hex(random_bytes(6));
+if (!mkdir($temporaryRoot, 0700)) {
+    throw new RuntimeException('Cannot create backup permission test root.');
+}
+$sharedDirectory = $temporaryRoot . DIRECTORY_SEPARATOR . 'shared';
+$privateDirectory = $temporaryRoot . DIRECTORY_SEPARATOR . 'private';
+mkdir($sharedDirectory, 0755);
+mkdir($privateDirectory, 0700);
+$pdo = new class extends PDO {
+    public function __construct() {}
+};
+$permissionService = static fn (string $directory): EncryptedDatabaseBackupService => new EncryptedDatabaseBackupService(
+    $pdo,
+    ['database' => 'dimensi_test'],
+    $directory,
+    str_repeat('backup-test-secret-', 3)
+);
+$ensureDirectory = (new ReflectionClass(EncryptedDatabaseBackupService::class))->getMethod('ensureDirectory');
+$expectFailure(
+    static fn () => $ensureDirectory->invoke($permissionService($sharedDirectory)),
+    'existing backup directory with group/other permissions is rejected'
+);
+$assert((fileperms($sharedDirectory) & 0777) === 0755, 'existing directory permissions are never changed');
+$ensureDirectory->invoke($permissionService($privateDirectory));
+$assert((fileperms($privateDirectory) & 0777) === 0700, 'existing private backup directory remains unchanged');
+@rmdir($sharedDirectory);
+@rmdir($privateDirectory);
+@rmdir($temporaryRoot);
+
 $serviceClass = new ReflectionClass(EncryptedDatabaseBackupService::class);
 $service = $serviceClass->newInstanceWithoutConstructor();
 $secret = str_repeat('backup-test-secret-', 3);
