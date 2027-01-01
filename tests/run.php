@@ -331,7 +331,7 @@ $assert(
 );
 
 
-$sessionManagerClass = new ReflectionClass(\\App\\Security\\SessionManager::class);
+$sessionManagerClass = new ReflectionClass(\App\Security\SessionManager::class);
 $sessionExpiry = $sessionManagerClass->getMethod('isExpired');
 $sessionExpiry->setAccessible(true);
 $now = 1_800_000_000;
