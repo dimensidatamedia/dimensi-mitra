@@ -315,4 +315,19 @@ $assert(
     'inactive or deleted accounts have existing sessions invalidated'
 );
 
+$authSource = file_get_contents(dirname(__DIR__) . '/app/Security/AuthService.php');
+$assert(is_string($authSource), 'authentication service source is readable for timing regression checks');
+$assert(
+    str_contains($authSource, 'private const DUMMY_PASSWORD_HASH =')
+        && str_contains($authSource, 'PasswordHasher::verify($password, $hashToVerify)')
+        && str_contains($authSource, '$valid = $activeUser && $passwordValid;'),
+    'login performs password verification with a dummy Argon2id hash for missing or inactive accounts'
+);
+$authClass = new ReflectionClass(\App\Security\AuthService::class);
+$dummyHash = $authClass->getReflectionConstant('DUMMY_PASSWORD_HASH')->getValue();
+$assert(
+    password_get_info($dummyHash)['algoName'] === 'argon2id',
+    'login timing fallback uses an Argon2id dummy hash'
+);
+
 fwrite(STDOUT, "Passed {$tests} security, billing, and access-control checks.\n");
