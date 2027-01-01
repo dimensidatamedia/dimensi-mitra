@@ -56,9 +56,12 @@ final class EncryptedDatabaseBackupService
         try {
             $this->encryptDump($temporaryPath, $stderrPath);
             if (!rename($temporaryPath, $finalPath)) throw new RuntimeException('Cannot finalize encrypted backup file.');
-            @chmod($finalPath, 0600);
+            $this->securePrivateFile($finalPath);
             $size = filesize($finalPath);
             $hash = hash_file('sha256', $finalPath);
+            if ($size === false || $hash === false) {
+                throw new RuntimeException('Cannot verify the completed backup file.');
+            }
             $update = $this->db->prepare(
                 "UPDATE backup_jobs SET status = 'completed', backup_file = :file,
                     file_size_bytes = :size, sha256 = :hash, finished_at = UTC_TIMESTAMP()
@@ -130,6 +133,17 @@ final class EncryptedDatabaseBackupService
                 started_at, finished_at, error_message
              FROM backup_jobs ORDER BY id DESC LIMIT ' . $limit
         )->fetchAll(PDO::FETCH_ASSOC);
+    }
+
+    private function securePrivateFile(string $path): void
+    {
+        if (!chmod($path, 0600)) {
+            throw new RuntimeException('Cannot secure backup file permissions.');
+        }
+        $permissions = fileperms($path);
+        if ($permissions === false || ($permissions & 0777) !== 0600) {
+            throw new RuntimeException('Backup file permissions are not securely restricted.');
+        }
     }
 
     private function ensureDirectory(): void
