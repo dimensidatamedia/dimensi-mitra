@@ -7,7 +7,7 @@ The API client uses the same RouterOS API sentence framing for RouterOS v6 and v
 - Login first attempts the modern `/login` username/password exchange. If the router returns a `ret` challenge, the client computes the legacy `00 + MD5(0x00 + password + challenge)` response used by older RouterOS API login implementations (pre-6.43).
 - A `!trap` reply is retained while the client drains the command response through `!done`, preventing a stale terminator from contaminating the next command.
 - API reads remain read-only for profile checks, usage-counter reads, and inventory reconciliation. Voucher creation remains an explicit separate operation.
-- TLS mode verifies the certificate chain and peer name. Plain API (8728) must be restricted to a trusted private VPN; API-SSL (8729) must use a trusted certificate and matching peer name.
+- Router endpoints must be private VPN/LAN IPs (IPv4 RFC1918 or IPv6 ULA); public IPs, hostnames, and public NAT-forwarded ports are rejected. Plain API (8728) is sent only to the private address. API-SSL (8729) verifies the certificate chain and peer name.
 
 ## Compatibility matrix
 
@@ -56,7 +56,7 @@ php bin/routeros-live-test.php --router-id=123 --json
 
 Replace `123` with the router record ID for the non-production test router. Use a separate active router record for each RouterOS v6/v7 test device. The configured version must be `v6` or `v7` to enforce a family match; `unknown` reports the observed family without comparing it. Exit code 0 means all checks passed (possibly with warnings); exit code 1 means a check failed; exit code 2 means invalid CLI usage.
 
-For API-SSL, set `ROUTER_API_CA_FILE` to a trusted CA bundle and `ROUTER_API_TLS_PEER_NAME` to the certificate DNS name before running the test. The peer name is currently application-wide, so use a test endpoint whose certificate matches that configured name. For plain API port 8728, run only over the private VPN and restrict the RouterOS API service to the VPN source address.
+For API-SSL, set `ROUTER_API_CA_FILE` to a trusted CA bundle and `ROUTER_API_TLS_PEER_NAME` to the certificate DNS name before running the test. The peer name is currently application-wide, so use a test endpoint whose certificate matches that configured name. Router records accept only private VPN/LAN IP addresses. For plain API port 8728, run only over the private VPN and restrict the RouterOS API service to the VPN source address. Do not configure a public DNS name or public NAT port such as 2101; configure the router's private VPN address and internal API port 8728 (or 8729 for API-SSL).
 
 Create a dedicated least-privilege RouterOS account with only the `api` and `read` policies needed for these reads. Do not use a full-administrator account. Do not test intentionally invalid passwords on a live router because login protection may lock out the test account. A separate denied-command test is not included because the runner deliberately issues no write or privileged commands.
 
