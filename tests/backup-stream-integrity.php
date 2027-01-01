@@ -53,6 +53,15 @@ $assert((fileperms($privateDirectory) & 0777) === 0700, 'existing private backup
 @rmdir($privateDirectory);
 @rmdir($temporaryRoot);
 
+// Backup artifacts must be mode 0600 before the operation can report success.
+$permissionFile = $temporaryRoot . DIRECTORY_SEPARATOR . 'artifact.dmbak';
+file_put_contents($permissionFile, 'encrypted-test-data');
+chmod($permissionFile, 0644);
+$securePrivateFile = (new ReflectionClass(EncryptedDatabaseBackupService::class))->getMethod('securePrivateFile');
+$securePrivateFile->invoke($permissionService($privateDirectory), $permissionFile);
+$assert((fileperms($permissionFile) & 0777) === 0600, 'backup artifact permissions are enforced as 0600');
+@unlink($permissionFile);
+
 $serviceClass = new ReflectionClass(EncryptedDatabaseBackupService::class);
 $service = $serviceClass->newInstanceWithoutConstructor();
 $secret = str_repeat('backup-test-secret-', 3);
