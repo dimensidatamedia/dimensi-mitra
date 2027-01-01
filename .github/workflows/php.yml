@@ -3,10 +3,10 @@ name: PHP validation
 on:
   push:
     branches:
-      - main
+      - feature/app-foundation
   pull_request:
     branches:
-      - main
+      - feature/app-foundation
 
 jobs:
   manifest-and-tests:
