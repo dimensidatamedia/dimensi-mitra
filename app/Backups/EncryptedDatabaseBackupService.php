@@ -351,8 +351,9 @@ final class EncryptedDatabaseBackupService
                 throw new RuntimeException('Cannot start database restore client.');
             }
             fclose($pipes[1]);
+            $expectedBytes = filesize($sqlPath);
             $copied = stream_copy_to_stream($input, $pipes[0]);
-            $streamFailed = $copied === false || !feof($input);
+            $streamFailed = $expectedBytes === false || $copied === false || $copied !== $expectedBytes;
             fclose($pipes[0]);
             fclose($input);
             fclose($error);
