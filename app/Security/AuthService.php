@@ -33,6 +33,12 @@ final class AuthService
             return false;
         }
 
+        if (strlen($password) > 200) {
+            $this->throttle?->record($email, $ip, false);
+            $this->audit?->record(null, 'auth.login_failed', 'user', hash('sha256', $email));
+            return false;
+        }
+
         $statement = $this->db->prepare(
             "SELECT id, name, email, password_hash, status
              FROM users

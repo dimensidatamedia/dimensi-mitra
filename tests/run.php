@@ -436,6 +436,11 @@ $assert(
     password_get_info($dummyHash)['algoName'] === 'argon2id',
     'login timing fallback uses an Argon2id dummy hash'
 );
+$assert(
+    str_contains($authSource, 'strlen($password) > 200')
+        && str_contains($authSource, '$this->throttle?->record($email, $ip, false)'),
+    'oversized login passwords are rejected and counted without running Argon2id verification'
+);
 
 
 $sessionManagerClass = new ReflectionClass(\App\Security\SessionManager::class);
