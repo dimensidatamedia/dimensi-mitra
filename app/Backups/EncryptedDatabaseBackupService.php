@@ -86,6 +86,7 @@ final class EncryptedDatabaseBackupService
 
     public function restore(string $fileName, string $expectedDatabase, bool $confirmed): void
     {
+        $this->assertPrivateDirectory();
         if (!$confirmed) throw new RuntimeException('Restore requires explicit --confirm.');
         if ($expectedDatabase !== $this->database['database']) {
             throw new RuntimeException('Typed database name does not match the configured database.');
