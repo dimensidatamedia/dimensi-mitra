@@ -132,6 +132,18 @@ $assert($addressValidator->invoke($routerManagementInstance, '203.0.113.10') ===
 $assert($addressValidator->invoke($routerManagementInstance, 'fd12:3456:789a::2') === true, 'private VPN IPv6 ULA address is accepted');
 $assert($addressValidator->invoke($routerManagementInstance, '10.10.0.2') === true, 'private VPN IPv4 address remains accepted');
 $assert($addressValidator->invoke($routerManagementInstance, '192.168.88.1') === true, 'private LAN IPv4 address remains accepted');
+
+$socketUriMethod = new ReflectionMethod(RouterOsApiClient::class, 'socketUri');
+$ipv4SocketClient = new RouterOsApiClient('10.10.0.2', 8728, false);
+$ipv6SocketClient = new RouterOsApiClient('fd12:3456:789a::2', 8729, true);
+$assert(
+    $socketUriMethod->invoke($ipv4SocketClient) === 'tcp://10.10.0.2:8728',
+    'RouterOS IPv4 socket URI preserves the standard host:port format'
+);
+$assert(
+    $socketUriMethod->invoke($ipv6SocketClient) === 'tls://[fd12:3456:789a::2]:8729',
+    'RouterOS IPv6 socket URI brackets the literal address before the port'
+);
 $assert($addressValidator->invoke($routerManagementInstance, '127.0.0.1') === false, 'loopback router address is rejected');
 $assert($addressValidator->invoke($routerManagementInstance, 'localhost') === false, 'localhost router address is rejected');
 $assert($addressValidator->invoke($routerManagementInstance, 'bad host name') === false, 'malformed router hostname is rejected');
