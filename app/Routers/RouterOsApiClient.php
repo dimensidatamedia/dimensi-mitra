@@ -325,6 +325,15 @@ final class RouterOsApiClient
             ($seconds > 0 ? $seconds . 's' : '');
     }
 
+    private function socketUri(): string
+    {
+        $host = filter_var($this->address, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false
+            ? '[' . $this->address . ']'
+            : $this->address;
+
+        return ($this->tls ? 'tls' : 'tcp') . '://' . $host . ':' . $this->port;
+    }
+
     private function openSocket(): void
     {
         $scheme = $this->tls ? 'tls' : 'tcp';
@@ -349,7 +358,7 @@ final class RouterOsApiClient
         $errno = 0;
         $error = '';
         $stream = @stream_socket_client(
-            $scheme . '://' . $this->address . ':' . $this->port,
+            $this->socketUri(),
             $errno,
             $error,
             $this->timeoutSeconds,
