@@ -30,7 +30,7 @@ try {
 }
 $assert($shortPasswordRejected, 'account creation rejects passwords shorter than 12 characters before database access');
 
-$redactedMetadata = \\App\\Security\\AuditMetadataRedactor::redact([
+$redactedMetadata = \App\Security\AuditMetadataRedactor::redact([
     'apiKey' => 'api-secret',
     'privateKey' => 'private-secret',
     'accessToken' => 'access-token',
