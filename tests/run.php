@@ -473,4 +473,47 @@ $assert(
     'authentication regenerates the session ID and resets lifetime metadata'
 );
 
+
+
+// Route-to-permission catalog regression: every permission referenced by the
+// front controller must be declared by an ordered database migration.
+$migrationFiles = glob(dirname(__DIR__) . '/database/migrations/*.sql') ?: [];
+$permissionCatalog = [];
+$mitraPermissionGrants = [];
+foreach ($migrationFiles as $migrationFile) {
+    $migrationSql = file_get_contents($migrationFile);
+    if (!is_string($migrationSql)) {
+        throw new RuntimeException('Cannot read permission migration: ' . basename($migrationFile));
+    }
+    if (preg_match_all("/\\(\\s*'[^']*'\\s*,\\s*'([a-z][a-z0-9_.]+)'\\s*,\\s*'[^']*'\\s*,/i", $migrationSql, $permissionMatches)) {
+        foreach ($permissionMatches[1] as $permissionSlug) {
+            $permissionCatalog[$permissionSlug] = true;
+        }
+    }
+    if (preg_match_all("/p\\.slug\\s*=\\s*'([^']+)'\\s*\\n?\\s*WHERE\\s+r\\.slug\\s*=\\s*'mitra'/i", $migrationSql, $singleGrantMatches)) {
+        foreach ($singleGrantMatches[1] as $permissionSlug) {
+            $mitraPermissionGrants[$permissionSlug] = true;
+        }
+    }
+    if (preg_match_all("/p\\.slug\\s+IN\\s*\\(([^)]*)\\)[\\s\\S]*?WHERE\\s+r\\.slug\\s*=\\s*'mitra'/i", $migrationSql, $groupGrantMatches)) {
+        foreach ($groupGrantMatches[1] as $grantList) {
+            if (preg_match_all("/'([^']+)'/", $grantList, $grantMatches)) {
+                foreach ($grantMatches[1] as $permissionSlug) {
+                    $mitraPermissionGrants[$permissionSlug] = true;
+                }
+            }
+        }
+    }
+}
+preg_match_all("/requirePermission\\(\\$gate,\\s*'([^']+)'/", $frontController, $routePermissionMatches);
+$routePermissions = array_values(array_unique($routePermissionMatches[1] ?? []));
+$missingRoutePermissions = array_values(array_filter(
+    $routePermissions,
+    static fn (string $permission): bool => !isset($permissionCatalog[$permission])
+));
+$assert($routePermissions !== [] && $missingRoutePermissions === [], 'every route permission is declared in a database migration');
+$allowedMitraPermissions = ['dashboard.view', 'sales.view', 'routers.view', 'vouchers.manage', 'invoices.view', 'reports.view'];
+$unexpectedMitraPermissions = array_values(array_diff(array_keys($mitraPermissionGrants), $allowedMitraPermissions));
+$assert($unexpectedMitraPermissions === [], 'Mitra role migrations grant only the explicitly approved tenant-facing permissions');
+
 fwrite(STDOUT, "Passed {$tests} security, billing, and access-control checks.\n");
