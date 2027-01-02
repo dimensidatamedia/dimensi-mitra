@@ -8,6 +8,12 @@ use RuntimeException;
 
 final class RouterOsApiClient
 {
+    private const MAX_WORD_BYTES = 1_048_576;
+    private const MAX_SENTENCE_BYTES = 2_097_152;
+    private const MAX_SENTENCE_WORDS = 256;
+    private const MAX_REPLY_BYTES = 33_554_432;
+    private const MAX_REPLY_SENTENCES = 100_000;
+
     private $stream = null;
 
     public function __construct(
@@ -364,9 +370,17 @@ final class RouterOsApiClient
         $this->writeSentence($words);
         $sentences = [];
 
+        $replyBytes = 0;
         while (true) {
             $sentence = $this->readSentence();
             if ($sentence === []) continue;
+
+            foreach ($sentence as $word) {
+                $replyBytes += strlen($word);
+                if ($replyBytes > self::MAX_REPLY_BYTES || count($sentences) >= self::MAX_REPLY_SENTENCES) {
+                    throw new RuntimeException('Respons API RouterOS melampaui batas ukuran yang diizinkan.');
+                }
+            }
 
             $parsed = $this->parseSentence($sentence);
             $sentences[] = $parsed;
@@ -381,8 +395,17 @@ final class RouterOsApiClient
 
     private function writeSentence(array $words): void
     {
+        if (count($words) > self::MAX_SENTENCE_WORDS) {
+            throw new RuntimeException('Kalimat API RouterOS memiliki terlalu banyak kata.');
+        }
+        $totalBytes = 0;
         foreach ($words as $word) {
-            $this->writeAll($this->encodeLength(strlen($word)) . $word);
+            $length = strlen($word);
+            $totalBytes += $length;
+            if ($length > self::MAX_WORD_BYTES || $totalBytes > self::MAX_SENTENCE_BYTES) {
+                throw new RuntimeException('Kalimat API RouterOS melampaui batas ukuran yang diizinkan.');
+            }
+            $this->writeAll($this->encodeLength($length) . $word);
         }
         $this->writeAll("\x00");
     }
@@ -390,9 +413,17 @@ final class RouterOsApiClient
     private function readSentence(): array
     {
         $words = [];
+        $totalBytes = 0;
         while (true) {
             $length = $this->readLength();
             if ($length === 0) return $words;
+            if ($length > self::MAX_WORD_BYTES || count($words) >= self::MAX_SENTENCE_WORDS) {
+                throw new RuntimeException('Kalimat API RouterOS melampaui batas ukuran yang diizinkan.');
+            }
+            $totalBytes += $length;
+            if ($totalBytes > self::MAX_SENTENCE_BYTES) {
+                throw new RuntimeException('Kalimat API RouterOS melampaui batas ukuran yang diizinkan.');
+            }
             $word = $this->readExact($length);
             $words[] = $word;
         }
