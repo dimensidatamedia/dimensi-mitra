@@ -50,6 +50,11 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist
 
+      - name: Configure local MariaDB client for disposable CI service
+        run: |
+          printf '[client]\\nskip-ssl\\n' > ~/.my.cnf
+          chmod 600 ~/.my.cnf
+
       - name: Apply all migrations on MariaDB 10.11
         env:
           MYSQL_PWD: test-root-password
