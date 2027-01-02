@@ -382,11 +382,16 @@ final class RouterOsApiClient
         $replyBytes = 0;
         while (true) {
             $sentence = $this->readSentence();
-            if ($sentence === []) continue;
+            if ($sentence === []) {
+                throw new RuntimeException('Respons API RouterOS berisi kalimat kosong yang tidak valid.');
+            }
 
+            if (count($sentences) >= self::MAX_REPLY_SENTENCES) {
+                throw new RuntimeException('Respons API RouterOS melampaui batas ukuran yang diizinkan.');
+            }
             foreach ($sentence as $word) {
                 $replyBytes += strlen($word);
-                if ($replyBytes > self::MAX_REPLY_BYTES || count($sentences) >= self::MAX_REPLY_SENTENCES) {
+                if ($replyBytes > self::MAX_REPLY_BYTES) {
                     throw new RuntimeException('Respons API RouterOS melampaui batas ukuran yang diizinkan.');
                 }
             }

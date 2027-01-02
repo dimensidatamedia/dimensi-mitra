@@ -262,6 +262,23 @@ fclose($routerReadSocket);
 fclose($routerWriteSocket);
 $streamProperty->setValue($apiClient, null);
 
+// An empty RouterOS sentence carries no words, so the previous response byte
+// and sentence counters did not advance. Reject it rather than looping forever.
+[$emptyReadSocket, $emptyWriteSocket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+$streamProperty->setValue($apiClient, $emptyReadSocket);
+fwrite($emptyWriteSocket, "\x00");
+$talkMethod = new ReflectionMethod(RouterOsApiClient::class, 'talk');
+$emptySentenceRejected = false;
+try {
+    $talkMethod->invoke($apiClient, ['/system/resource/print']);
+} catch (ReflectionException|RuntimeException) {
+    $emptySentenceRejected = true;
+}
+$assert($emptySentenceRejected, 'RouterOS empty response sentences are rejected instead of bypassing reply limits');
+fclose($emptyReadSocket);
+fclose($emptyWriteSocket);
+$streamProperty->setValue($apiClient, null);
+
 $writeSentence = new ReflectionMethod(RouterOsApiClient::class, 'writeSentence');
 $writeSentenceRejected = false;
 try {
