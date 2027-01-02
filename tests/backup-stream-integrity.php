@@ -68,6 +68,29 @@ $assert(
     is_string($restoreSource) && preg_match('/public function restore\\([\\s\\S]*?\\$this->assertPrivateDirectory\\(\\);/', $restoreSource) === 1,
     'restore validates backup directory privacy before accessing backup records'
 );
+$restoreStart = strpos((string) $restoreSource, 'public function restore(');
+$lookupStart = $restoreStart === false ? false : strpos((string) $restoreSource, '$lookup =', $restoreStart);
+$restoreGuard = $restoreStart === false || $lookupStart === false
+    ? ''
+    : substr((string) $restoreSource, $restoreStart, $lookupStart - $restoreStart);
+$assert(
+    str_contains($restoreGuard, '$this->assertPrivateDirectory();'),
+    'restore invokes backup directory privacy validation before querying the backup catalog'
+);
+$restoreRejectedUnsafeDirectory = false;
+try {
+    $permissionService($sharedDirectory)->restore(
+        'dimensi-mitra-1-20270102-000000.dmbak',
+        'dimensi_test',
+        true
+    );
+} catch (RuntimeException $exception) {
+    $restoreRejectedUnsafeDirectory = str_contains($exception->getMessage(), 'private permissions');
+}
+$assert(
+    $restoreRejectedUnsafeDirectory,
+    'restore rejects an existing backup directory accessible by group or other users'
+);
 // Backup artifacts must be mode 0600 before the operation can report success.
 // Use an independent temp file so this check does not depend on the directory-test fixture.
 $permissionFile = tempnam(sys_get_temp_dir(), 'dm-backup-artifact-');
