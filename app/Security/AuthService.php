@@ -65,14 +65,15 @@ final class AuthService
         }
 
         if (PasswordHasher::needsRehash((string) $user['password_hash'])) {
+            $newHash = PasswordHasher::hash($password);
             $updateHash = $this->db->prepare(
-                'UPDATE users SET password_hash = :hash, password_changed_at = CURRENT_TIMESTAMP WHERE id = :id'
+                'UPDATE users SET password_hash = :hash, password_changed_at = UTC_TIMESTAMP() WHERE id = :id'
             );
             $updateHash->execute([
-                'hash' => PasswordHasher::hash($password),
+                'hash' => $newHash,
                 'id' => $user['id'],
             ]);
-            $user['password_hash'] = PasswordHasher::hash($password);
+            $user['password_hash'] = $newHash;
         }
 
         $updateLogin = $this->db->prepare(
