@@ -76,7 +76,7 @@ try {
     }
     $audit = new AuditLogger($db);
     $auth = new AuthService($db, new LoginThrottle($db), $audit);
-    $passwordChanges = new PasswordChangeService($db, $audit);
+    $passwordChanges = new PasswordChangeService($db, $audit, new LoginThrottle($db));
     $gate = new PermissionGate($db);
     $users = new UserManagementService($db);
 
