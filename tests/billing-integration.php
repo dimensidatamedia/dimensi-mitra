@@ -78,9 +78,17 @@ $db->prepare("INSERT INTO packages (code, name, hpp_price, sell_price, status, c
     ->execute(['code' => 'BTP-' . strtoupper(bin2hex(random_bytes(3))), 'actor' => $adminId]);
 $packageId = (int) $db->lastInsertId();
 
-$db->prepare("INSERT INTO vouchers (router_id, package_id, owner_agent_id, created_by, username, password_ciphertext, router_profile_name,
+$voucherPasswordColumn = $db->prepare(
+    "SELECT COUNT(*) FROM information_schema.columns
+     WHERE table_schema = DATABASE() AND table_name = 'vouchers' AND column_name = 'password_ciphertext'"
+);
+$voucherPasswordColumn->execute();
+$assert((int) $voucherPasswordColumn->fetchColumn() === 0, 'voucher schema does not retain password ciphertext');
+
+
+$db->prepare("INSERT INTO vouchers (router_id, package_id, owner_agent_id, created_by, username, router_profile_name,
     package_code_snapshot, package_name_snapshot, hpp_price, sell_price, router_comment, status)
-    VALUES (:router, :package, :agent, :actor, :username, 'test-ciphertext', 'profile-test', 'BTP', 'Billing Test Package', 100.00, 150.00, 'dimensi-mitra:test', 'active')")
+    VALUES (:router, :package, :agent, :actor, :username, 'profile-test', 'BTP', 'Billing Test Package', 100.00, 150.00, 'dimensi-mitra:test', 'active')")
     ->execute([
         'router' => $routerId, 'package' => $packageId, 'agent' => $agentId, 'actor' => $adminId,
         'username' => 'bill-' . bin2hex(random_bytes(5)),

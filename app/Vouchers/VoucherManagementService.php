@@ -71,11 +71,11 @@ final class VoucherManagementService
                 try {
                     $insert = $this->db->prepare(
                         "INSERT INTO vouchers
-                            (router_id, package_id, owner_agent_id, created_by, username, password_ciphertext,
+                            (router_id, package_id, owner_agent_id, created_by, username,
                              router_profile_name, package_code_snapshot, package_name_snapshot,
                              validity_seconds, data_limit_bytes, hpp_price, sell_price, router_comment, status)
                          VALUES
-                            (:router, :package, :agent, :actor, :username, :password,
+                            (:router, :package, :agent, :actor, :username,
                              :profile, :package_code, :package_name, :validity, :data_limit,
                              :hpp, :sell, :comment, 'pending')"
                     );
@@ -85,7 +85,6 @@ final class VoucherManagementService
                         'agent' => $mapping['owner_agent_id'],
                         'actor' => $actorId,
                         'username' => $username,
-                        'password' => VoucherSecretCipher::encrypt($password),
                         'profile' => $mapping['router_profile_name'],
                         'package_code' => $mapping['code'],
                         'package_name' => $mapping['name'],
