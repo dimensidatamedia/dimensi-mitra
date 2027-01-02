@@ -266,7 +266,7 @@ $streamProperty->setValue($apiClient, null);
 // and sentence counters did not advance. Reject it rather than looping forever.
 [$emptyReadSocket, $emptyWriteSocket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
 $streamProperty->setValue($apiClient, $emptyReadSocket);
-fwrite($emptyWriteSocket, "\\x00");
+fwrite($emptyWriteSocket, "\x00");
 $talkMethod = new ReflectionMethod(RouterOsApiClient::class, 'talk');
 $emptySentenceRejected = false;
 try {
