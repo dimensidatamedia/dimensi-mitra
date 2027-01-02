@@ -5,6 +5,9 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Billing\BillingService;
+use App\Sales\FirstLoginSaleService;
+use App\Vouchers\VoucherManagementService;
+use App\Routers\RouterManagementService;
 use App\Reports\PublishedReportService;
 use App\Printing\PrintManagementService;
 use App\Audit\AuditLogService;
