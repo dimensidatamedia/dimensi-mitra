@@ -56,7 +56,7 @@ jobs:
         run: |
           for migration in database/migrations/*.sql; do
             echo "Applying $migration"
-            mysql --host=127.0.0.1 --user=root dimensi_mitra_test < "$migration"
+            mysql --skip-ssl --host=127.0.0.1 --user=root dimensi_mitra_test < "$migration"
           done
 
       - name: Run security and billing integration checks
