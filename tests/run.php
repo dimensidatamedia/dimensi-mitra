@@ -516,4 +516,61 @@ $allowedMitraPermissions = ['dashboard.view', 'sales.view', 'routers.view', 'vou
 $unexpectedMitraPermissions = array_values(array_diff(array_keys($mitraPermissionGrants), $allowedMitraPermissions));
 $assert($unexpectedMitraPermissions === [], 'Mitra role migrations grant only the explicitly approved tenant-facing permissions');
 
+// Route authorization must remain usable by the Superadmin role after later
+// migrations introduce permissions beyond the initial seed catalog.
+sort($migrationFiles, SORT_STRING);
+$superadminPermissionGrants = [];
+$knownPermissions = [];
+foreach ($migrationFiles as $migrationFile) {
+    $migrationSql = file_get_contents($migrationFile);
+    if (!is_string($migrationSql)) {
+        throw new RuntimeException('Cannot read permission migration: ' . basename($migrationFile));
+    }
+
+    if (preg_match_all("/\\(\\s*'[^']*'\\s*,\\s*'([a-z][a-z0-9_.]+)'\\s*,\\s*'[^']*'\\s*,/i", $migrationSql, $knownPermissionMatches)) {
+        foreach ($knownPermissionMatches[1] as $permissionSlug) {
+            $knownPermissions[$permissionSlug] = true;
+        }
+    }
+
+    $statements = preg_split('/;\\s*(?:\\R|$)/', $migrationSql) ?: [];
+    foreach ($statements as $statement) {
+        if (stripos($statement, 'INSERT IGNORE INTO role_permissions') === false
+            || !preg_match("/r\\.slug\\s*=\\s*'superadmin'/i", $statement)) {
+            continue;
+        }
+
+        if (preg_match('/CROSS JOIN\\s+permissions\\s+p/i', $statement)) {
+            foreach (array_keys($knownPermissions) as $permissionSlug) {
+                $superadminPermissionGrants[$permissionSlug] = true;
+            }
+            continue;
+        }
+
+        if (preg_match_all("/p\\.slug\\s*=\\s*'([^']+)'/i", $statement, $singleMatches)) {
+            foreach ($singleMatches[1] as $permissionSlug) {
+                $superadminPermissionGrants[$permissionSlug] = true;
+            }
+        }
+        if (preg_match_all('/p\\.slug\\s+IN\\s*\\(([^)]*)\\)/i', $statement, $listMatches)) {
+            foreach ($listMatches[1] as $grantList) {
+                if (preg_match_all("/'([^']+)'/", $grantList, $grantMatches)) {
+                    foreach ($grantMatches[1] as $permissionSlug) {
+                        $superadminPermissionGrants[$permissionSlug] = true;
+                    }
+                }
+            }
+        }
+    }
+}
+$missingSuperadminRoutePermissions = array_values(array_filter(
+    $routePermissions,
+    static fn (string $permission): bool => !isset($superadminPermissionGrants[$permission])
+));
+$assert(
+    $missingSuperadminRoutePermissions === [],
+    'every permission required by a route is granted to the Superadmin role'
+);
+
+
 fwrite(STDOUT, "Passed {$tests} security, billing, and access-control checks.\n");
