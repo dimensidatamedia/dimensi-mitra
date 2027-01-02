@@ -5,6 +5,9 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Billing\BillingService;
+use App\Sales\FirstLoginSaleService;
+use App\Vouchers\VoucherManagementService;
+use App\Routers\RouterManagementService;
 use App\Reports\PublishedReportService;
 use App\Printing\PrintManagementService;
 use App\Audit\AuditLogService;
@@ -137,6 +140,15 @@ $otherUserId = (int) $db->lastInsertId();
 $db->prepare("INSERT INTO agents (user_id, code, display_name, status) VALUES (:user, :code, 'Other Mitra', 'active')")
     ->execute(['user' => $otherUserId, 'code' => 'OT-' . strtoupper(bin2hex(random_bytes(3)))]);
 $otherAgentId = (int) $db->lastInsertId();
+
+$voucherAccess = new VoucherManagementService($db, new RouterManagementService($db));
+$mitraVouchers = $voucherAccess->listRecent(100, $mitraUserId);
+$assert(count($mitraVouchers) === 1 && (int) $mitraVouchers[0]['id'] === $voucherId, 'Mitra can view its own voucher only');
+$assert(count($voucherAccess->listRecent(100, $otherUserId)) === 0, 'Mitra cannot view another Mitra voucher');
+$salesAccess = new FirstLoginSaleService($db);
+$mitraSales = $salesAccess->listRecentForUser($mitraUserId, 100);
+$assert(count($mitraSales) === 1 && (int) $mitraSales[0]['id'] === $saleId, 'Mitra can view its own sale only');
+$assert(count($salesAccess->listRecentForUser($otherUserId, 100)) === 0, 'Mitra cannot view another Mitra sale');
 
 $reports = new PublishedReportService($db);
 $reportId = $reports->publishSalesSummary($agentId, '2026-12-01', '2026-12-10', 'Laporan uji penjualan', $adminId);
