@@ -285,7 +285,7 @@ $assert(
     is_string($voucherServiceSource)
         && !str_contains($voucherServiceSource, 'password_ciphertext')
         && !str_contains($voucherServiceSource, 'VoucherSecretCipher')
-        && !str_contains($voucherServiceSource, "'password' =>"),
+        && !str_contains($voucherServiceSource, ':password'),
     'voucher generation never persists generated passwords'
 );
 
