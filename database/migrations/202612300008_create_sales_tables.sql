@@ -1,0 +1,46 @@
+-- First successful use is captured once per voucher; all commercial values are immutable snapshots.
+CREATE TABLE IF NOT EXISTS sale_events (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    router_id BIGINT UNSIGNED NOT NULL,
+    event_key VARCHAR(190) NOT NULL,
+    event_type VARCHAR(40) NOT NULL,
+    source ENUM('router_sync', 'router_hook', 'manual_reconciliation') NOT NULL,
+    observed_at DATETIME NOT NULL,
+    payload_json JSON NULL,
+    processed_at DATETIME NULL,
+    processing_error VARCHAR(500) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_sale_events_router_event (router_id, event_key),
+    KEY idx_sale_events_processing (processed_at, created_at),
+    CONSTRAINT fk_sale_events_router FOREIGN KEY (router_id) REFERENCES routers(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sales (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    sale_event_id BIGINT UNSIGNED NOT NULL,
+    voucher_id BIGINT UNSIGNED NOT NULL,
+    router_id BIGINT UNSIGNED NOT NULL,
+    owner_agent_id BIGINT UNSIGNED NULL,
+    package_code_snapshot VARCHAR(40) NOT NULL,
+    package_name_snapshot VARCHAR(120) NOT NULL,
+    username_snapshot VARCHAR(64) NOT NULL,
+    hpp_price DECIMAL(14,2) NOT NULL,
+    sell_price DECIMAL(14,2) NOT NULL,
+    margin_amount DECIMAL(14,2) NOT NULL,
+    sold_at DATETIME NOT NULL,
+    status ENUM('completed', 'reversed') NOT NULL DEFAULT 'completed',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_sales_event (sale_event_id),
+    UNIQUE KEY uq_sales_voucher (voucher_id),
+    KEY idx_sales_agent_sold (owner_agent_id, sold_at),
+    KEY idx_sales_router_sold (router_id, sold_at),
+    KEY idx_sales_status_sold (status, sold_at),
+    CONSTRAINT fk_sales_event FOREIGN KEY (sale_event_id) REFERENCES sale_events(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_sales_voucher FOREIGN KEY (voucher_id) REFERENCES vouchers(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_sales_router FOREIGN KEY (router_id) REFERENCES routers(id) ON DELETE RESTRICT,
+    CONSTRAINT fk_sales_agent FOREIGN KEY (owner_agent_id) REFERENCES agents(id) ON DELETE RESTRICT,
+    CONSTRAINT chk_sales_amounts CHECK (hpp_price >= 0 AND sell_price >= hpp_price AND margin_amount = sell_price - hpp_price)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

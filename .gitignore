@@ -1,1 +1,10 @@
 .env
+/vendor/
+/storage/logs/
+/storage/cache/*
+/storage/sessions/*
+/storage/tmp/*
+/.DS_Store
+/storage/backups/
+*.dmbak
+*.dmbak.partial

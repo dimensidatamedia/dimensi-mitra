@@ -1,0 +1,11 @@
+{
+  "name": "dimensi-mitra-ui-tests",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "test:ui": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.58.2"
+  }
+}

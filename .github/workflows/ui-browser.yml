@@ -1,0 +1,106 @@
+name: UI browser checks
+
+on:
+  push:
+    branches:
+      - feature/ui-redesign
+  pull_request:
+    branches:
+      - feature/app-foundation
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  browser-checks:
+    runs-on: ubuntu-24.04
+    services:
+      database:
+        image: mariadb:10.11
+        env:
+          MARIADB_ROOT_PASSWORD: browser-root-password
+          MARIADB_DATABASE: dimensi_mitra_test
+          MARIADB_USER: dimensi_test
+          MARIADB_PASSWORD: browser-test-password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=12
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_mysql, openssl
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install PHP dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Configure isolated test environment
+        run: |
+          cat > .env <<'EOF'
+          APP_NAME="DIMENSI MITRA UI TEST"
+          APP_ENV=testing
+          APP_DEBUG=false
+          APP_URL=http://127.0.0.1:8080
+          APP_TIMEZONE=Asia/Jakarta
+          APP_KEY=browser-test-key-only-never-use-in-production-2026
+          DB_CONNECTION=mysql
+          DB_HOST=127.0.0.1
+          DB_PORT=3306
+          DB_DATABASE=dimensi_mitra_test
+          DB_USERNAME=dimensi_test
+          DB_PASSWORD=browser-test-password
+          DB_CHARSET=utf8mb4
+          EOF
+
+      - name: Apply database migrations and seed browser account
+        run: |
+          php bin/migrate.php
+          php tests/seed-browser-user.php
+
+      - name: Start PHP application
+        run: |
+          php -S 127.0.0.1:8080 -t public tests/php-router.php > /tmp/dimensi-mitra-ui.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/health; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/dimensi-mitra-ui.log
+          exit 1
+
+      - name: Install browser test dependencies
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: Run desktop and mobile browser checks
+        run: npm run test:ui
+
+      - name: Upload browser screenshots and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dimensi-mitra-ui-browser-results
+          path: |
+            test-results/
+            playwright-report/
+            /tmp/dimensi-mitra-ui.log
+          if-no-files-found: ignore
+          retention-days: 7
