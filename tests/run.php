@@ -30,7 +30,7 @@ try {
 }
 $assert($shortPasswordRejected, 'account creation rejects passwords shorter than 12 characters before database access');
 
-$auditServiceClass = new ReflectionClass(\\App\\Audit\\AuditLogService::class);
+$auditServiceClass = new ReflectionClass(\App\Audit\AuditLogService::class);
 $auditRedact = $auditServiceClass->getMethod('redact');
 $auditRedact->setAccessible(true);
 $auditService = $auditServiceClass->newInstanceWithoutConstructor();
