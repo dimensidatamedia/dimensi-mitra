@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 
-use App\\Backups\\EncryptedDatabaseBackupService;
+use App\Backups\EncryptedDatabaseBackupService;
 
 $dsn = (string) (getenv('TEST_DB_DSN') ?: '');
 $user = (string) (getenv('TEST_DB_USER') ?: '');
