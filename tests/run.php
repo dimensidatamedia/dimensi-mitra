@@ -57,6 +57,15 @@ $assert(
 );
 
 
+$frontControllerSource = file_get_contents(dirname(__DIR__) . '/public/index.php');
+$assert(
+    is_string($frontControllerSource)
+        && !str_contains($frontControllerSource, "['resolution_note' => $note]")
+        && str_contains($frontControllerSource, "'sync.anomaly_resolved'"),
+    'free-form anomaly resolution notes are not duplicated into audit metadata'
+);
+
+
 $saleMoneyClass = new ReflectionClass(\App\Sales\FirstLoginSaleService::class);
 $toSaleCents = $saleMoneyClass->getMethod('toCents');
 $toSaleCents->setAccessible(true);
