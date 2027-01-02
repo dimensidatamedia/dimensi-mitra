@@ -40,6 +40,8 @@ final class VoucherManagementService
                     rpm.router_profile_name, p.id AS package_id, p.code, p.name,
                     p.validity_seconds, p.data_limit_bytes, p.hpp_price, p.sell_price,
                     (SELECT ra.agent_id FROM router_agent_assignments ra
+                     INNER JOIN agents assigned_agent ON assigned_agent.id = ra.agent_id
+                       AND assigned_agent.status = 'active' AND assigned_agent.deleted_at IS NULL
                      WHERE ra.router_id = r.id AND ra.ended_at IS NULL LIMIT 1) AS owner_agent_id
              FROM routers r
              INNER JOIN router_package_profiles rpm ON rpm.router_id = r.id AND rpm.package_id = :package_id
@@ -52,6 +54,9 @@ final class VoucherManagementService
         $statement->execute($queryParams);
         $mapping = $statement->fetch(PDO::FETCH_ASSOC);
         if (!is_array($mapping)) throw new RuntimeException('Router aktif dan pemetaan profil paket tidak ditemukan.');
+        if ($mapping['owner_agent_id'] === null) {
+            throw new RuntimeException('Router harus ditugaskan ke Mitra aktif sebelum voucher dibuat.');
+        }
 
         $credentials = $this->routers->connectionCredentials($routerId);
         $client = new RouterOsApiClient($credentials['address'], $credentials['port'], $credentials['tls'], 8);
@@ -149,6 +154,9 @@ final class VoucherManagementService
                         p.code AS package_code, p.name AS package_name
                  FROM router_package_profiles rpm
                  INNER JOIN routers r ON r.id = rpm.router_id AND r.deleted_at IS NULL AND r.status = 'active'
+                 INNER JOIN router_agent_assignments ra ON ra.router_id = r.id AND ra.ended_at IS NULL
+                 INNER JOIN agents assigned_agent ON assigned_agent.id = ra.agent_id
+                    AND assigned_agent.status = 'active' AND assigned_agent.deleted_at IS NULL
                  INNER JOIN packages p ON p.id = rpm.package_id AND p.deleted_at IS NULL AND p.status = 'active'
                  ORDER BY r.name, p.name"
             )->fetchAll(PDO::FETCH_ASSOC);
