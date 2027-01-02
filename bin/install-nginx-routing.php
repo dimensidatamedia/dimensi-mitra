@@ -198,18 +198,27 @@ $hasEndMarker = str_contains($block, ROUTING_END_MARKER);
 if ($hasStartMarker !== $hasEndMarker) {
     fail('Only one routing marker exists. Manual review is required; no changes made.');
 }
-if ($hasStartMarker && $hasEndMarker) {
-    echo "DIMENSI MITRA Nginx Routing Installer\nRouting already installed; no duplicate change required.\n";
-    exit(0);
+$routingInstalled = $hasStartMarker && $hasEndMarker;
+
+$privateStartMarker = '# BEGIN DIMENSI MITRA PRIVATE FILES';
+$privateEndMarker = '# END DIMENSI MITRA PRIVATE FILES';
+$hasPrivateStart = str_contains($block, $privateStartMarker);
+$hasPrivateEnd = str_contains($block, $privateEndMarker);
+if ($hasPrivateStart !== $hasPrivateEnd) {
+    fail('Only one private-file marker exists. Manual review is required; no changes made.');
 }
+$privateFilesProtected = $hasPrivateStart && $hasPrivateEnd;
 
 $legacyAssetLocation = 'location ~ .*\\.(js|css)?$';
-if (substr_count($block, $legacyAssetLocation) !== 1) {
-    fail('Expected exactly one aaPanel legacy JS/CSS location rule. Refusing to guess.');
+$normalizedAssetLocation = 'location ~* \\.(?:js|css)$';
+$legacyAssetCount = substr_count($block, $legacyAssetLocation);
+$normalizedAssetCount = substr_count($block, $normalizedAssetLocation);
+if (($legacyAssetCount + $normalizedAssetCount) !== 1) {
+    fail('Expected exactly one recognized aaPanel JS/CSS location rule. Refusing to guess.');
 }
 
 $rootLocationPattern = '/^\s*location\s+(?:(?:=|\^~)\s*)?\/\s*\{/m';
-if (preg_match($rootLocationPattern, $block)) {
+if (!$routingInstalled && preg_match($rootLocationPattern, $block)) {
     fail('A root location block already exists in the target server. Refusing to duplicate it.');
 }
 
@@ -219,36 +228,53 @@ $includedFiles = array_merge(
     glob($extensionDirectory . '/*.conf') ?: [],
     is_file($rewriteFile) ? [$rewriteFile] : []
 );
-foreach ($includedFiles as $includedFile) {
-    $includedSource = file_get_contents($includedFile);
-    if ($includedSource === false) {
-        fail('Unable to inspect included Nginx file: ' . $includedFile);
-    }
-    if (preg_match($rootLocationPattern, $includedSource)) {
-        fail('A root location block exists in included Nginx file: ' . $includedFile);
+if (!$routingInstalled) {
+    foreach ($includedFiles as $includedFile) {
+        $includedSource = file_get_contents($includedFile);
+        if ($includedSource === false) {
+            fail('Unable to inspect included Nginx file: ' . $includedFile);
+        }
+        if (preg_match($rootLocationPattern, $includedSource)) {
+            fail('A root location block exists in included Nginx file: ' . $includedFile);
+        }
     }
 }
 
-$normalizedBlock = str_replace($legacyAssetLocation, 'location ~* \\.(?:js|css)$', $block);
-$snippet = "\n    " . ROUTING_MARKER . "\n"
+$normalizedBlock = str_replace($legacyAssetLocation, $normalizedAssetLocation, $block);
+$routingSnippet = $routingInstalled ? '' : "\n    " . ROUTING_MARKER . "\n"
     . '    location / {' . "\n"
     . '        try_files $uri $uri/ /index.php?$query_string;' . "\n"
     . '    }' . "\n"
     . "    " . ROUTING_END_MARKER . "\n";
+$privateSnippet = $privateFilesProtected ? '' : "\n    " . $privateStartMarker . "\n"
+    . '    location ~* ^/composer\.(?:json|lock)$ {' . "\n"
+    . '        return 404;' . "\n"
+    . '    }' . "\n"
+    . "    " . $privateEndMarker . "\n";
+$snippet = $routingSnippet . $privateSnippet;
 
 echo "DIMENSI MITRA Nginx Routing Installer\n";
 echo "Mode: {$mode}" . ($apply ? ' (APPLY)' : ' (DRY RUN)') . "\n";
 echo "Domain: {$domain}\nVhost: {$realVhost}\n";
 echo "Existing error_page 404, PHP 8.4, SSL, and security rules will be retained.\n";
-echo "The legacy JS/CSS regex will be narrowed to .js/.css files only.\n";
+echo $routingInstalled
+    ? "Application routing is already installed.\n"
+    : "The legacy JS/CSS regex will be narrowed to .js/.css files only.\n";
+echo $privateFilesProtected
+    ? "Composer metadata is already blocked.\n"
+    : "Composer metadata (composer.json and composer.lock) will return HTTP 404.\n";
 
 if ($mode === 'manual') {
-    echo "\nProposed location block:\n{$snippet}\nNo files changed.\n";
+    echo "\nProposed additions:\n{$snippet}\nNo files changed.\n";
     exit(0);
 }
 if (!$apply) {
-    echo "Dry run passed. No files changed.\n";
-    echo "Re-run with --mode=auto --apply only after reviewing this output.\n";
+    if ($routingInstalled && $privateFilesProtected) {
+        echo "Routing and private-file protections are already installed. No changes needed.\n";
+    } else {
+        echo "Dry run passed. No files changed.\n";
+        echo "Re-run with --mode=auto --apply only after reviewing this output.\n";
+    }
     exit(0);
 }
 
