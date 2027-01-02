@@ -141,7 +141,24 @@ $db->prepare("INSERT INTO agents (user_id, code, display_name, status) VALUES (:
     ->execute(['user' => $otherUserId, 'code' => 'OT-' . strtoupper(bin2hex(random_bytes(3)))]);
 $otherAgentId = (int) $db->lastInsertId();
 
+
+$db->prepare('INSERT INTO router_package_profiles (router_id, package_id, router_profile_name) VALUES (:router, :package, :profile)')
+    ->execute(['router' => $routerId, 'package' => $packageId, 'profile' => 'profile-test']);
+
 $voucherAccess = new VoucherManagementService($db, new RouterManagementService($db));
+$unassignedMappings = $voucherAccess->listMappingsForUser($adminId);
+$assert($unassignedMappings === [], 'Superadmin voucher mapping list excludes routers without an active Mitra assignment');
+$voucherCountBeforeUnassignedAttempt = (int) $db->query('SELECT COUNT(*) FROM vouchers WHERE router_id = ' . $routerId)->fetchColumn();
+$unassignedVoucherRejected = false;
+try {
+    $voucherAccess->generateBatch($routerId, $packageId, 1, 'TEST', $adminId);
+} catch (RuntimeException $exception) {
+    $unassignedVoucherRejected = str_contains($exception->getMessage(), 'Router harus ditugaskan ke Mitra aktif');
+}
+$voucherCountAfterUnassignedAttempt = (int) $db->query('SELECT COUNT(*) FROM vouchers WHERE router_id = ' . $routerId)->fetchColumn();
+$assert($unassignedVoucherRejected, 'Superadmin cannot generate vouchers on a router without an active Mitra assignment');
+$assert($voucherCountAfterUnassignedAttempt === $voucherCountBeforeUnassignedAttempt, 'unassigned router voucher attempt creates no orphan database rows');
+
 $mitraVouchers = $voucherAccess->listRecent(100, $mitraUserId);
 $assert(count($mitraVouchers) === 1 && (int) $mitraVouchers[0]['id'] === $voucherId, 'Mitra can view its own voucher only');
 $assert(count($voucherAccess->listRecent(100, $otherUserId)) === 0, 'Mitra cannot view another Mitra voucher');
