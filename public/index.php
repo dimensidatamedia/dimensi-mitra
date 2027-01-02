@@ -837,7 +837,7 @@ try {
             }
             $body .= '</select></div><div><label>Jumlah (1–100)</label><input type="number" name="quantity" min="1" max="100" value="10" required></div>' .
                 '<div><label>Prefix username (opsional)</label><input name="prefix" maxlength="8" pattern="[A-Za-z0-9]{1,8}" placeholder="MITRA"></div></div>' .
-                '<p class="muted">Password dibuat acak dan disimpan terenkripsi. Jika koneksi terputus saat proses kirim, status menjadi UNKNOWN dan tidak akan dikirim ulang otomatis.</p>' .
+                '<p class="muted">Password dibuat acak dan hanya ditampilkan sekali setelah berhasil dibuat. Salin saat ditampilkan; aplikasi tidak menyimpan salinannya di database. Jika koneksi terputus saat proses kirim, status menjadi UNKNOWN dan tidak akan dikirim ulang otomatis.</p>' .
                 '<p><button type="submit">Buat voucher di MikroTik</button></p></form>';
         } else {
             $body .= '<p class="muted">Belum ada router aktif dengan pemetaan profil paket yang dapat digunakan.</p>';
