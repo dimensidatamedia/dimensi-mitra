@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Audit;
 
+use App\\Security\\AuditMetadataRedactor;
 use PDO;
 
 final class AuditLogService
@@ -49,31 +50,11 @@ final class AuditLogService
         $rows = $query->fetchAll(PDO::FETCH_ASSOC);
         foreach ($rows as &$row) {
             $metadata = json_decode((string) $row['metadata_json'], true);
-            $row['metadata'] = is_array($metadata) ? $this->redact($metadata) : [];
+            $row['metadata'] = is_array($metadata) ? AuditMetadataRedactor::redact($metadata) : [];
             unset($row['metadata_json']);
         }
         unset($row);
         return ['rows' => $rows, 'total' => $total, 'page' => $page, 'per_page' => $perPage];
     }
 
-    private function redact(array $data): array
-    {
-        // Normalize separators and casing so apiKey, api_key, and API-KEY are treated equally.
-        $sensitive = [
-            'password', 'secret', 'token', 'credential', 'apikey',
-            'privatekey', 'authorization', 'bearer', 'accesskey',
-            'clientkey', 'cookie', 'sessionid',
-        ];
-        foreach ($data as $key => $value) {
-            $normalized = strtolower((string) preg_replace('/[^a-zA-Z0-9]/', '', (string) $key));
-            foreach ($sensitive as $needle) {
-                if (str_contains($normalized, $needle)) {
-                    $data[$key] = '[REDACTED]';
-                    continue 2;
-                }
-            }
-            if (is_array($value)) $data[$key] = $this->redact($value);
-        }
-        return $data;
-    }
 }
