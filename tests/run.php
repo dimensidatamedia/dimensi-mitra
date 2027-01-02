@@ -230,6 +230,43 @@ try {
 }
 $assert($invalidLengthRejected, 'negative RouterOS API word length is rejected');
 
+$clientConstants = new ReflectionClass(RouterOsApiClient::class);
+$maxWordBytes = $clientConstants->getConstant('MAX_WORD_BYTES');
+$maxSentenceBytes = $clientConstants->getConstant('MAX_SENTENCE_BYTES');
+$maxSentenceWords = $clientConstants->getConstant('MAX_SENTENCE_WORDS');
+$streamProperty = new ReflectionProperty(RouterOsApiClient::class, 'stream');
+$readSentence = new ReflectionMethod(RouterOsApiClient::class, 'readSentence');
+[$routerReadSocket, $routerWriteSocket] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, STREAM_IPPROTO_IP);
+$streamProperty->setValue($apiClient, $routerReadSocket);
+fwrite($routerWriteSocket, $encodeLength->invoke($apiClient, $maxWordBytes + 1));
+$oversizedWordRejected = false;
+try {
+    $readSentence->invoke($apiClient);
+} catch (ReflectionException|RuntimeException) {
+    $oversizedWordRejected = true;
+}
+$assert($oversizedWordRejected, 'RouterOS response rejects an oversized word before allocating its payload');
+fclose($routerReadSocket);
+fclose($routerWriteSocket);
+$streamProperty->setValue($apiClient, null);
+
+$writeSentence = new ReflectionMethod(RouterOsApiClient::class, 'writeSentence');
+$writeSentenceRejected = false;
+try {
+    $writeSentence->invoke($apiClient, [str_repeat('A', $maxWordBytes + 1)]);
+} catch (ReflectionException|RuntimeException) {
+    $writeSentenceRejected = true;
+}
+$assert($writeSentenceRejected, 'RouterOS request rejects an oversized word before writing it');
+$tooManyWordsRejected = false;
+try {
+    $writeSentence->invoke($apiClient, array_fill(0, $maxSentenceWords + 1, 'x'));
+} catch (ReflectionException|RuntimeException) {
+    $tooManyWordsRejected = true;
+}
+$assert($tooManyWordsRejected, 'RouterOS request rejects sentences with too many words');
+$assert($maxSentenceBytes >= $maxWordBytes, 'RouterOS sentence byte limit accommodates a maximum-sized word');
+
 
 
 $_ENV['APP_KEY'] = str_repeat('test-key-', 8);
