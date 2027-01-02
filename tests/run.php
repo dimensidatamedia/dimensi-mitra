@@ -5,7 +5,6 @@ declare(strict_types=1);
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use App\Security\SecretCipher;
-use App\Vouchers\VoucherSecretCipher;
 use App\Billing\BillingService;
 use App\Sync\RouterInventoryReconciliationService;
 use App\Routers\RouterOsCompatibility;
@@ -281,18 +280,15 @@ try {
 $assert($missingRouterKeyRejected, 'missing dedicated RouterOS key fails closed for new encryption');
 $_ENV['ROUTER_CREDENTIAL_ENCRYPTION_KEY'] = $originalRouterKey;
 
-$voucherPassword = 'VOUCHER-SECRET-1234';
-$voucherCiphertext = VoucherSecretCipher::encrypt($voucherPassword);
-$assert($voucherCiphertext !== $voucherPassword, 'voucher password must be encrypted at rest');
-$assert(VoucherSecretCipher::decrypt($voucherCiphertext) === $voucherPassword, 'voucher AES-GCM round trip');
-$voucherTampered = substr($voucherCiphertext, 0, -2) . 'AA';
-$voucherRejected = false;
-try {
-    VoucherSecretCipher::decrypt($voucherTampered);
-} catch (RuntimeException) {
-    $voucherRejected = true;
-}
-$assert($voucherRejected, 'tampered voucher ciphertext must be rejected');
+$voucherServiceSource = file_get_contents(dirname(__DIR__) . '/app/Vouchers/VoucherManagementService.php');
+$assert(
+    is_string($voucherServiceSource)
+        && !str_contains($voucherServiceSource, 'password_ciphertext')
+        && !str_contains($voucherServiceSource, 'VoucherSecretCipher')
+        && !str_contains($voucherServiceSource, "'password' =>"),
+    'voucher generation never persists generated passwords'
+);
+
 
 $_ENV['APP_KEY'] = 'short';
 $missingKeyRejected = false;
