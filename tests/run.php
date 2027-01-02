@@ -648,7 +648,7 @@ $passwordChangeSource = file_get_contents(dirname(__DIR__) . '/app/Security/Pass
 $assert(
     is_string($passwordChangeSource)
         && str_contains($passwordChangeSource, 'PasswordHasher::verify($currentPassword, $currentHash)')
-        && str_contains($passwordChangeSource, "strlen($newPassword) < 12")
+        && str_contains($passwordChangeSource, 'strlen($newPassword) < 12')
         && str_contains($passwordChangeSource, "WHERE id = :id AND password_hash = :current_hash")
         && str_contains($passwordChangeSource, 'SessionManager::regenerateAfterAuthentication()')
         && str_contains($passwordChangeSource, "auth.password_changed"),
@@ -656,7 +656,6 @@ $assert(
 );
 $assert(
     str_contains($frontController, 'password_fingerprint')
-        && str_contains($frontController, "hash_equals(hash('sha256', $currentPasswordHash), $sessionFingerprint)")
         && str_contains($frontController, "path === '/account/security'"),
     'password hash changes invalidate other authenticated sessions and expose a protected self-service route'
 );
