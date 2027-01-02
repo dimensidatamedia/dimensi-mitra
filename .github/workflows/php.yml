@@ -52,7 +52,10 @@ jobs:
 
       - name: Configure local MariaDB client for disposable CI service
         run: |
-          printf '[client]\\nskip-ssl\\n' > ~/.my.cnf
+          cat > ~/.my.cnf <<'EOF'
+          [client]
+          skip-ssl
+          EOF
           chmod 600 ~/.my.cnf
 
       - name: Apply all migrations on MariaDB 10.11
