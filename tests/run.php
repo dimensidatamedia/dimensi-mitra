@@ -505,7 +505,7 @@ foreach ($migrationFiles as $migrationFile) {
         }
     }
 }
-preg_match_all("/requirePermission\\(\\$gate,\\s*'([^']+)'/", $frontController, $routePermissionMatches);
+preg_match_all('/requirePermission\(\$gate,\s*\'([^\']+)\'/', $frontController, $routePermissionMatches);
 $routePermissions = array_values(array_unique($routePermissionMatches[1] ?? []));
 $missingRoutePermissions = array_values(array_filter(
     $routePermissions,
