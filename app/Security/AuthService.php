@@ -72,6 +72,7 @@ final class AuthService
                 'hash' => PasswordHasher::hash($password),
                 'id' => $user['id'],
             ]);
+            $user['password_hash'] = PasswordHasher::hash($password);
         }
 
         $updateLogin = $this->db->prepare(
@@ -86,6 +87,7 @@ final class AuthService
             'id' => (int) $user['id'],
             'name' => (string) $user['name'],
             'email' => (string) $user['email'],
+            'password_fingerprint' => hash('sha256', (string) $user['password_hash']),
         ];
 
         $this->audit?->record((int) $user['id'], 'auth.login_succeeded', 'user', (string) $user['id']);
