@@ -1420,7 +1420,7 @@ try {
         $note = trim((string) ($_POST['resolution_note'] ?? ''));
         try {
             (new SyncAnomalyService($db))->resolve($anomalyId, (int) $actor['id'], $note);
-            $audit->record((int) $actor['id'], 'sync.anomaly_resolved', 'sync_anomaly', (string) $anomalyId, ['resolution_note' => $note]);
+            $audit->record((int) $actor['id'], 'sync.anomaly_resolved', 'sync_anomaly', (string) $anomalyId);
             $_SESSION['_flash'] = 'Anomali #' . $anomalyId . ' ditandai selesai. Tidak ada perubahan pada MikroTik.';
         } catch (RuntimeException $exception) {
             $_SESSION['_flash'] = $exception->getMessage();
