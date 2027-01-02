@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 
 const routes = [
   ['/dashboard', 'Dashboard'],
+  ['/account/security', 'Keamanan akun'],
   ['/accounts', 'Manajemen akun'],
   ['/routers', 'Router MikroTik'],
   ['/packages', 'Paket Hotspot'],
@@ -89,6 +90,23 @@ test('login, module navigation and responsive layouts', async ({ page }) => {
       });
     }
   }
+
+  await page.goto('/account/security');
+  await expect(page.getByLabel('Password saat ini')).toBeVisible();
+  await expect(page.getByLabel('Password baru')).toBeVisible();
+  await expect(page.getByLabel('Ulangi password baru')).toBeVisible();
+  await page.getByLabel('Password saat ini').fill('wrong-current-password');
+  await page.getByLabel('Password baru').fill('Browser-Test-Only-2027!');
+  await page.getByLabel('Ulangi password baru').fill('Browser-Test-Only-2027!');
+  await page.getByRole('button', { name: 'Simpan password baru' }).click();
+  await page.waitForURL('**/account/security');
+  await expect(page.locator('.success')).toContainText('Password saat ini salah');
+  await page.getByLabel('Password saat ini').fill('Browser-Test-Only-2026!');
+  await page.getByLabel('Password baru').fill('Browser-Test-Only-2027!');
+  await page.getByLabel('Ulangi password baru').fill('Browser-Test-Only-2027!');
+  await page.getByRole('button', { name: 'Simpan password baru' }).click();
+  await page.waitForURL('**/account/security');
+  await expect(page.locator('.success')).toContainText('Password berhasil diperbarui');
 
   await page.getByRole('button', { name: 'Keluar dari aplikasi' }).click();
   await page.waitForURL('**/login');
