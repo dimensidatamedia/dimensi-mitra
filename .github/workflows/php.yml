@@ -35,6 +35,11 @@ jobs:
           extensions: mbstring, openssl, pdo_mysql
           coverage: none
 
+      - name: Install MariaDB client tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes mariadb-client
+
       - name: Validate Composer manifest
         run: composer validate --no-check-publish
 
@@ -45,13 +50,21 @@ jobs:
       - name: Install dependencies
         run: composer install --no-interaction --prefer-dist
 
+      - name: Configure local MariaDB client for disposable CI service
+        run: |
+          cat > ~/.my.cnf <<'EOF'
+          [client]
+          skip-ssl
+          EOF
+          chmod 600 ~/.my.cnf
+
       - name: Apply all migrations on MariaDB 10.11
         env:
           MYSQL_PWD: test-root-password
         run: |
           for migration in database/migrations/*.sql; do
             echo "Applying $migration"
-            mysql --host=127.0.0.1 --user=root dimensi_mitra_test < "$migration"
+            mysql --skip-ssl --host=127.0.0.1 --user=root dimensi_mitra_test < "$migration"
           done
 
       - name: Run security and billing integration checks

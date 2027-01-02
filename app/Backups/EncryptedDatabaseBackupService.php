@@ -351,20 +351,18 @@ final class EncryptedDatabaseBackupService
                 throw new RuntimeException('Cannot start database restore client.');
             }
             fclose($pipes[1]);
+            $expectedBytes = filesize($sqlPath);
             $copied = stream_copy_to_stream($input, $pipes[0]);
-            if ($copied === false || !feof($input)) {
-                fclose($pipes[0]);
-                proc_terminate($process);
-                throw new RuntimeException('Could not stream the complete SQL backup to the database client.');
-            }
+            $streamFailed = $expectedBytes === false || $copied === false || $copied !== $expectedBytes;
             fclose($pipes[0]);
             fclose($input);
             fclose($error);
             $exit = proc_close($process);
             $process = null;
             $errorText = (string) file_get_contents($errorPath);
-            if ($exit !== 0) {
-                throw new RuntimeException('Database restore failed: ' . mb_substr($errorText, 0, 300));
+            if ($streamFailed || $exit !== 0) {
+                $reason = $streamFailed ? 'SQL stream ended before all data was sent' : 'database client exited with code ' . $exit;
+                throw new RuntimeException('Database restore failed (' . $reason . '): ' . mb_substr($errorText, 0, 500));
             }
         } finally {
             if (is_resource($input)) fclose($input);
