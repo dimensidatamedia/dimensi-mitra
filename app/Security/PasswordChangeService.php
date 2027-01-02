@@ -11,7 +11,8 @@ final class PasswordChangeService
 {
     public function __construct(
         private readonly PDO $db,
-        private readonly AuditLogger $audit
+        private readonly AuditLogger $audit,
+        private readonly ?LoginThrottle $throttle = null
     ) {
     }
 
@@ -28,7 +29,7 @@ final class PasswordChangeService
         }
 
         $query = $this->db->prepare(
-            "SELECT password_hash
+            "SELECT password_hash, email
              FROM users
              WHERE id = :id AND status = 'active' AND deleted_at IS NULL
              LIMIT 1"
@@ -36,7 +37,16 @@ final class PasswordChangeService
         $query->execute(['id' => $userId]);
         $currentHash = $query->fetchColumn();
 
-        if (!is_string($currentHash) || !PasswordHasher::verify($currentPassword, $currentHash)) {
+        if (!is_string($currentHash)) {
+            throw new RuntimeException('Akun tidak tersedia.');
+        }
+        $email = (string) ($query->fetchColumn() ?: '');
+        if ($this->throttle !== null && $this->throttle->isBlocked($email, (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'))) {
+            throw new RuntimeException('Terlalu banyak percobaan. Coba lagi beberapa saat.');
+        }
+        $validCurrentPassword = PasswordHasher::verify($currentPassword, $currentHash);
+        $this->throttle?->record($email, (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'), $validCurrentPassword);
+        if (!$validCurrentPassword) {
             throw new RuntimeException('Password saat ini salah.');
         }
 
