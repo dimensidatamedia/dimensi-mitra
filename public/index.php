@@ -67,8 +67,15 @@ try {
         $activeSession->execute(['id' => (int) $sessionUser['id']]);
         $currentPasswordHash = $activeSession->fetchColumn();
         $sessionFingerprint = $sessionUser['password_fingerprint'] ?? null;
-        if (!is_string($currentPasswordHash) || !is_string($sessionFingerprint)
-            || !hash_equals(hash('sha256', $currentPasswordHash), $sessionFingerprint)) {
+        if (!is_string($currentPasswordHash)) {
+            SessionManager::destroy();
+            SessionManager::start($secureCookie);
+            SessionManager::enforceLifetime($secureCookie);
+        } elseif (!is_string($sessionFingerprint)) {
+            // Preserve existing sessions during rollout; subsequent password changes
+            // invalidate them because their stored fingerprint will no longer match.
+            $_SESSION['auth_user']['password_fingerprint'] = hash('sha256', $currentPasswordHash);
+        } elseif (!hash_equals(hash('sha256', $currentPasswordHash), $sessionFingerprint)) {
             SessionManager::destroy();
             SessionManager::start($secureCookie);
             SessionManager::enforceLifetime($secureCookie);
