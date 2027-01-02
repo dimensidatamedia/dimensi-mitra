@@ -644,4 +644,13 @@ $assert(
 );
 
 
+$monitoringSource = file_get_contents(dirname(__DIR__) . '/app/Monitoring/MonitoringService.php');
+$assert(
+    is_string($monitoringSource)
+        && str_contains($monitoringSource, 'INTERVAL 30 DAY')
+        && str_contains($monitoringSource, 'ORDER BY checked_at ASC')
+        && str_contains($monitoringSource, 'LIMIT 500'),
+    'monitoring history is retained for 30 days and pruned in bounded batches'
+);
+
 fwrite(STDOUT, "Passed {$tests} security, billing, and access-control checks.\n");

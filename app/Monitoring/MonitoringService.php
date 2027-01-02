@@ -81,6 +81,15 @@ final class MonitoringService
             ]);
         }
 
+        // Monitoring snapshots are operational telemetry, not permanent audit records.
+        // Prune a bounded batch on each snapshot request to prevent unbounded table growth.
+        $this->db->exec(
+            'DELETE FROM monitoring_checks
+             WHERE checked_at < (UTC_TIMESTAMP() - INTERVAL 30 DAY)
+             ORDER BY checked_at ASC
+             LIMIT 500'
+        );
+
         return [
             'checked_at' => gmdate('Y-m-d H:i:s'),
             'overall' => in_array('critical', array_column($checks, 'status'), true) ? 'critical' :
