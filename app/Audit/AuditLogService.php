@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Audit;
 
-use App\\Security\\AuditMetadataRedactor;
+use App\Security\AuditMetadataRedactor;
 use PDO;
 
 final class AuditLogService
