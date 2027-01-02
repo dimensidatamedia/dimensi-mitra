@@ -90,6 +90,7 @@ final class EncryptedDatabaseBackupService
         if ($expectedDatabase !== $this->database['database']) {
             throw new RuntimeException('Typed database name does not match the configured database.');
         }
+        $this->assertPrivateDirectory();
         if ($fileName === '' || basename($fileName) !== $fileName || !preg_match('/^dimensi-mitra-[0-9]+-[0-9]{8}-[0-9]{6}\.dmbak$/', $fileName)) {
             throw new RuntimeException('Invalid backup file name.');
         }
