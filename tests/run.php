@@ -30,6 +30,30 @@ try {
 }
 $assert($shortPasswordRejected, 'account creation rejects passwords shorter than 12 characters before database access');
 
+$auditServiceClass = new ReflectionClass(\App\Audit\AuditLogService::class);
+$auditRedact = $auditServiceClass->getMethod('redact');
+$auditRedact->setAccessible(true);
+$auditService = $auditServiceClass->newInstanceWithoutConstructor();
+$redactedMetadata = $auditRedact->invoke($auditService, [
+    'apiKey' => 'api-secret',
+    'privateKey' => 'private-secret',
+    'accessToken' => 'access-token',
+    'ordinary_label' => 'visible',
+    'nested' => ['client-secret' => 'nested-secret', 'description' => 'safe'],
+]);
+$assert(
+    $redactedMetadata['apiKey'] === '[REDACTED]'
+        && $redactedMetadata['privateKey'] === '[REDACTED]'
+        && $redactedMetadata['accessToken'] === '[REDACTED]'
+        && $redactedMetadata['nested']['client-secret'] === '[REDACTED]',
+    'audit metadata redaction covers camelCase, separator variants, and nested secret fields'
+);
+$assert(
+    $redactedMetadata['ordinary_label'] === 'visible'
+        && $redactedMetadata['nested']['description'] === 'safe',
+    'audit metadata redaction preserves non-sensitive fields'
+);
+
 
 $saleMoneyClass = new ReflectionClass(\App\Sales\FirstLoginSaleService::class);
 $toSaleCents = $saleMoneyClass->getMethod('toCents');
