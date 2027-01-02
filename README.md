@@ -45,3 +45,13 @@ The intended document root on the VPS is:
 `/www/sites/dimensi.net/host/mitra.dimensi.net/public_html`
 
 Only the contents of the repository's `public/` directory should be exposed by Nginx. Application code, configuration, migrations, and storage must remain outside the public document root in the final deployment layout.
+
+## aaPanel installation and routing
+
+For the current aaPanel deployment layout, the repository includes a root front controller and a conservative Nginx routing installer. See [Nginx routing installer guide](docs/installer-nginx-routing.md).
+
+- Manual preview: `php bin/install-nginx-routing.php --mode=manual`
+- Automatic dry run: `php bin/install-nginx-routing.php --mode=auto`
+- Apply after reviewing: `php bin/install-nginx-routing.php --mode=auto --apply`
+
+The automatic mode backs up the matching HTTPS vhost, changes only the mitra.dimensi.net server block, validates with the aaPanel Nginx binary, and reloads only after validation succeeds. It stops safely if the vhost layout is ambiguous or already has a conflicting 404 handler. It does not move the application or modify other websites.
