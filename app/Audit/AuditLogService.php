@@ -58,9 +58,14 @@ final class AuditLogService
 
     private function redact(array $data): array
     {
-        $sensitive = ['password', 'secret', 'token', 'credential', 'api_key', 'private_key', 'authorization'];
+        // Normalize separators and casing so apiKey, api_key, and API-KEY are treated equally.
+        $sensitive = [
+            'password', 'secret', 'token', 'credential', 'apikey',
+            'privatekey', 'authorization', 'bearer', 'accesskey',
+            'clientkey', 'cookie', 'sessionid',
+        ];
         foreach ($data as $key => $value) {
-            $normalized = strtolower((string) $key);
+            $normalized = strtolower((string) preg_replace('/[^a-zA-Z0-9]/', '', (string) $key));
             foreach ($sensitive as $needle) {
                 if (str_contains($normalized, $needle)) {
                     $data[$key] = '[REDACTED]';
