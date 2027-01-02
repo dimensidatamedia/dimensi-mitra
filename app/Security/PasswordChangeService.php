@@ -35,12 +35,13 @@ final class PasswordChangeService
              LIMIT 1"
         );
         $query->execute(['id' => $userId]);
-        $currentHash = $query->fetchColumn();
+        $account = $query->fetch(PDO::FETCH_ASSOC);
+        $currentHash = is_array($account) ? ($account['password_hash'] ?? null) : null;
 
         if (!is_string($currentHash)) {
             throw new RuntimeException('Akun tidak tersedia.');
         }
-        $email = (string) ($query->fetchColumn() ?: '');
+        $email = (string) ($account['email'] ?? '');
         if ($this->throttle !== null && $this->throttle->isBlocked($email, (string) ($_SERVER['REMOTE_ADDR'] ?? 'unknown'))) {
             throw new RuntimeException('Terlalu banyak percobaan. Coba lagi beberapa saat.');
         }
