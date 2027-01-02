@@ -9,6 +9,7 @@ use App\Security\AuditLogger;
 use App\Security\CsrfToken;
 use App\Security\LoginThrottle;
 use App\Security\PermissionGate;
+use App\Security\PasswordChangeService;
 use App\Security\SessionManager;
 use App\Users\UserManagementService;
 use App\Packages\PackageManagementService;
@@ -59,12 +60,15 @@ try {
     $sessionUser = AuthGuard::user();
     if ($sessionUser !== null) {
         $activeSession = $db->prepare(
-            "SELECT 1 FROM users
+            "SELECT password_hash FROM users
              WHERE id = :id AND status = 'active' AND deleted_at IS NULL
              LIMIT 1"
         );
         $activeSession->execute(['id' => (int) $sessionUser['id']]);
-        if ($activeSession->fetchColumn() === false) {
+        $currentPasswordHash = $activeSession->fetchColumn();
+        $sessionFingerprint = $sessionUser['password_fingerprint'] ?? null;
+        if (!is_string($currentPasswordHash) || !is_string($sessionFingerprint)
+            || !hash_equals(hash('sha256', $currentPasswordHash), $sessionFingerprint)) {
             SessionManager::destroy();
             SessionManager::start($secureCookie);
             SessionManager::enforceLifetime($secureCookie);
@@ -72,6 +76,7 @@ try {
     }
     $audit = new AuditLogger($db);
     $auth = new AuthService($db, new LoginThrottle($db), $audit);
+    $passwordChanges = new PasswordChangeService($db, $audit);
     $gate = new PermissionGate($db);
     $users = new UserManagementService($db);
 
@@ -139,7 +144,7 @@ try {
                     echo '<div class="nav-group"><div class="nav-heading">' . $escape($groupName) . '</div>' . $groupLinks . '</div>';
                 }
             }
-            echo '</nav><div class="sidebar-footer"><div class="sidebar-user"><span class="user-avatar">' . $escape(strtoupper(substr((string) $currentUser['name'], 0, 1))) . '</span><span class="user-meta"><strong>' . $escape($currentUser['name']) . '</strong><small>' . $escape($currentUser['email']) . '</small></span></div><form method="post" action="/logout"><input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '"><button class="logout-button" type="submit">Keluar dari aplikasi</button></form></div></aside><div class="app-main"><header class="app-topbar"><div><span class="topbar-caption">DIMENSI MITRA / ADMIN CONSOLE</span><strong>' . $safeTitle . '</strong></div><div class="topbar-user"><div class="topbar-user-meta"><strong>' . $escape($currentUser['name']) . '</strong><small>' . $escape($currentUser['email']) . '</small></div><span class="user-avatar">' . $escape(strtoupper(substr((string) $currentUser['name'], 0, 1))) . '</span></div></header><main class="content-area">' . $body . '</main></div></div>';
+            echo '</nav><div class="sidebar-footer"><a class="nav-link" href="/account/security"><span class="nav-indicator"></span><span>Keamanan akun</span></a><div class="sidebar-user"><span class="user-avatar">' . $escape(strtoupper(substr((string) $currentUser['name'], 0, 1))) . '</span><span class="user-meta"><strong>' . $escape($currentUser['name']) . '</strong><small>' . $escape($currentUser['email']) . '</small></span></div><form method="post" action="/logout"><input type="hidden" name="_token" value="' . $escape(CsrfToken::get()) . '"><button class="logout-button" type="submit">Keluar dari aplikasi</button></form></div></aside><div class="app-main"><header class="app-topbar"><div><span class="topbar-caption">DIMENSI MITRA / ADMIN CONSOLE</span><strong>' . $safeTitle . '</strong></div><div class="topbar-user"><div class="topbar-user-meta"><strong>' . $escape($currentUser['name']) . '</strong><small>' . $escape($currentUser['email']) . '</small></div><span class="user-avatar">' . $escape(strtoupper(substr((string) $currentUser['name'], 0, 1))) . '</span></div></header><main class="content-area">' . $body . '</main></div></div>';
         }
         echo '</body></html>';
     };
@@ -191,6 +196,41 @@ try {
         }
         $auth->logout();
         header('Location: /login', true, 303);
+        exit;
+    }
+
+
+    if ($method === 'GET' && $path === '/account/security') {
+        AuthGuard::requireAuthenticated();
+        $body = '<div class="top"><h1>Keamanan akun</h1><p>Perbarui password untuk melindungi akun Anda.</p></div>' . $flashHtml .
+            '<section class="panel"><h2>Ganti password</h2><form method="post" action="/account/security">' . $csrf() .
+            '<label for="current_password">Password saat ini</label><input id="current_password" name="current_password" type="password" autocomplete="current-password" maxlength="200" required>' .
+            '<label for="new_password">Password baru</label><input id="new_password" name="new_password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required>' .
+            '<label for="confirm_password">Ulangi password baru</label><input id="confirm_password" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required>' .
+            '<p><button type="submit">Simpan password baru</button></p></form><p>Password minimal 12 karakter. Mengganti password akan mengeluarkan sesi akun lainnya.</p></section>';
+        $page('Keamanan akun', $body);
+        exit;
+    }
+
+    if ($method === 'POST' && $path === '/account/security') {
+        $user = AuthGuard::requireAuthenticated();
+        if (!CsrfToken::validate($_POST['_token'] ?? null)) {
+            http_response_code(419);
+            throw new RuntimeException('Token keamanan tidak valid.');
+        }
+        $newPassword = (string) ($_POST['new_password'] ?? '');
+        $confirmation = (string) ($_POST['confirm_password'] ?? '');
+        if (!hash_equals($newPassword, $confirmation)) {
+            $_SESSION['_flash'] = 'Konfirmasi password baru tidak cocok.';
+        } else {
+            try {
+                $passwordChanges->change((int) $user['id'], (string) ($_POST['current_password'] ?? ''), $newPassword);
+                $_SESSION['_flash'] = 'Password berhasil diperbarui. Sesi lain telah dinonaktifkan.';
+            } catch (RuntimeException $exception) {
+                $_SESSION['_flash'] = $exception->getMessage();
+            }
+        }
+        header('Location: /account/security', true, 303);
         exit;
     }
 
