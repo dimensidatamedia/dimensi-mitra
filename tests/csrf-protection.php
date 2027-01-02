@@ -37,7 +37,7 @@ if (!is_string($frontController)) {
 }
 $postBranches = substr_count($frontController, "if (\$method === 'POST'");
 $csrfChecks = substr_count($frontController, 'CsrfToken::validate(');
-if ($postBranches !== 19 || $csrfChecks !== $postBranches) {
+if ($postBranches !== 20 || $csrfChecks !== $postBranches) {
     throw new RuntimeException('Every POST route branch must include an explicit CSRF validation.');
 }
 

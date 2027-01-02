@@ -644,6 +644,22 @@ $assert(
 );
 
 
+$passwordChangeSource = file_get_contents(dirname(__DIR__) . '/app/Security/PasswordChangeService.php');
+$assert(
+    is_string($passwordChangeSource)
+        && str_contains($passwordChangeSource, 'PasswordHasher::verify($currentPassword, $currentHash)')
+        && str_contains($passwordChangeSource, 'strlen($newPassword) < 12')
+        && str_contains($passwordChangeSource, "WHERE id = :id AND password_hash = :current_hash")
+        && str_contains($passwordChangeSource, 'SessionManager::regenerateAfterAuthentication()')
+        && str_contains($passwordChangeSource, "auth.password_changed"),
+    'password change verifies the current password, enforces length, uses compare-and-swap, rotates the session, and audits the event'
+);
+$assert(
+    str_contains($frontController, 'password_fingerprint')
+        && str_contains($frontController, "path === '/account/security'"),
+    'password hash changes invalidate other authenticated sessions and expose a protected self-service route'
+);
+
 $monitoringSource = file_get_contents(dirname(__DIR__) . '/app/Monitoring/MonitoringService.php');
 $assert(
     is_string($monitoringSource)
