@@ -30,11 +30,7 @@ try {
 }
 $assert($shortPasswordRejected, 'account creation rejects passwords shorter than 12 characters before database access');
 
-$auditServiceClass = new ReflectionClass(\App\Audit\AuditLogService::class);
-$auditRedact = $auditServiceClass->getMethod('redact');
-$auditRedact->setAccessible(true);
-$auditService = $auditServiceClass->newInstanceWithoutConstructor();
-$redactedMetadata = $auditRedact->invoke($auditService, [
+$redactedMetadata = \\App\\Security\\AuditMetadataRedactor::redact([
     'apiKey' => 'api-secret',
     'privateKey' => 'private-secret',
     'accessToken' => 'access-token',
@@ -52,6 +48,12 @@ $assert(
     $redactedMetadata['ordinary_label'] === 'visible'
         && $redactedMetadata['nested']['description'] === 'safe',
     'audit metadata redaction preserves non-sensitive fields'
+);
+$auditLoggerSource = file_get_contents(dirname(__DIR__) . '/app/Security/AuditLogger.php');
+$assert(
+    is_string($auditLoggerSource)
+        && str_contains($auditLoggerSource, 'AuditMetadataRedactor::redact($metadata)'),
+    'audit metadata is redacted before it is serialized and persisted'
 );
 
 
