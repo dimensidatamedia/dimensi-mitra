@@ -69,9 +69,9 @@ try {
         $sessionFingerprint = $sessionUser['password_fingerprint'] ?? null;
         $invalidateSession = !is_string($currentPasswordHash);
         if (!$invalidateSession && !is_string($sessionFingerprint)) {
-            // Preserve existing sessions during rollout; subsequent password changes
-            // invalidate them because their stored fingerprint will no longer match.
-            $_SESSION['auth_user']['password_fingerprint'] = hash('sha256', $currentPasswordHash);
+            // Legacy sessions predate password fingerprints and cannot prove which
+            // password version authenticated them, so require a fresh login.
+            $invalidateSession = true;
         } elseif (!$invalidateSession) {
             $invalidateSession = !hash_equals(hash('sha256', $currentPasswordHash), $sessionFingerprint);
         }
