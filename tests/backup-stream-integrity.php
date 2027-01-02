@@ -64,8 +64,12 @@ if (function_exists('symlink') && @symlink($privateDirectory, $symlinkDirectory)
     unlink($symlinkDirectory);
 }
 $restoreSource = file_get_contents(dirname(__DIR__) . '/app/Backups/EncryptedDatabaseBackupService.php');
+$restoreMethod = is_string($restoreSource)
+    && preg_match('/public function restore\\([\\s\\S]*?(?=\\n    public function recent)/', $restoreSource, $restoreMatch) === 1
+    ? $restoreMatch[0]
+    : '';
 $assert(
-    is_string($restoreSource) && preg_match('/public function restore\\([\\s\\S]*?\\$this->assertPrivateDirectory\\(\\);/', $restoreSource) === 1,
+    $restoreMethod !== '' && str_contains($restoreMethod, '$this->assertPrivateDirectory();'),
     'restore validates backup directory privacy before accessing backup records'
 );
 // Backup artifacts must be mode 0600 before the operation can report success.
